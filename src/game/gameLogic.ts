@@ -244,6 +244,10 @@ export interface GameState {
   valentineGameRewards: ValentineGameRewardTracker;
   /** Лучшие рекорды 3 ивентовых мини-игр 14 февраля */
   valentineBestScores: ValentineBestScores;
+  /** Список ID найденных тюльпанов квеста М1 «8 Марта» (из 8) */
+  march8Tulips: string[];
+  /** Получен ли финальный весенний приз за сбор всех 8 тюльпанов */
+  march8RewardClaimed: boolean;
   lastUpdatedAt: number; // epoch ms
   lastDogTapAt: number; // epoch ms
 }
@@ -552,6 +556,8 @@ export function createInitialGameState(now: Date = new Date()): GameState {
       catcher: 0,
       memoryMoves: 0,
     },
+    march8Tulips: [],
+    march8RewardClaimed: false,
     lastUpdatedAt: now.getTime(),
     lastDogTapAt: 0,
   };
@@ -1347,6 +1353,27 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
       catcher: safeInt(obj.valentineBestScores?.catcher, 0, 0),
       memoryMoves: safeInt(obj.valentineBestScores?.memoryMoves, 0, 0),
     },
+    march8Tulips: Array.isArray(obj.march8Tulips)
+      ? Array.from(
+          new Set(
+            obj.march8Tulips.filter(
+              (id): id is string =>
+                typeof id === 'string' &&
+                [
+                  'boy_window',
+                  'boy_bed',
+                  'marina_dresser',
+                  'marina_chair',
+                  'fridge_shelf',
+                  'wardrobe_podium',
+                  'arcade_hall',
+                  'mail_screen',
+                ].includes(id),
+            ),
+          ),
+        )
+      : [],
+    march8RewardClaimed: Boolean(obj.march8RewardClaimed),
     lastUpdatedAt:
       typeof obj.lastUpdatedAt === 'number' && Number.isFinite(obj.lastUpdatedAt)
         ? obj.lastUpdatedAt

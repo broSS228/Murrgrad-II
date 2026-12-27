@@ -168,7 +168,7 @@ test('debug wardrobe unlock/lock, coupon grant/unstamp, legendary roll, and fact
   assert.deepEqual(resetAll.layerCalibration.top, {x: 0, y: 0, scale: 1});
 });
 
-test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 1 Valentine headband (31 total) are in Wardrobe and Debug Unlock', () => {
+test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 2 event head accessories (32 total) are in Wardrobe and Debug Unlock', () => {
   const requiredIds = [
     'thrasher_racing',
     'black_zip_hoodie',
@@ -203,7 +203,7 @@ test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 1 Valentine headband 
   ];
   const removedSvgIds = ['thrasher_hoodie', 'garnet_ring', 'cat_crown', 'marina_item_1', 'marina_item_2', 'marina_item_3'];
 
-  assert.equal(WARDROBE_ITEMS.length, 31);
+  assert.equal(WARDROBE_ITEMS.length, 32);
 
   const base = createInitialGameState(new Date('2026-06-15T14:00:00'));
   const unlocked = debugUnlockAllWardrobe(base);
@@ -223,6 +223,11 @@ test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 1 Valentine headband 
   assert.equal(unlocked.ownedItems.includes('valentine_heart_headband'), true);
   assert.equal(allCaseLootIds.has('valentine_heart_headband'), false);
   assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'valentine_heart_headband')!.slot, 'head');
+
+  assert.equal(WARDROBE_ITEMS.some((w) => w.id === 'march8_flower_crown'), true);
+  assert.equal(unlocked.ownedItems.includes('march8_flower_crown'), true);
+  assert.equal(allCaseLootIds.has('march8_flower_crown'), false);
+  assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'march8_flower_crown')!.slot, 'head');
 
   assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'y2k_glasses')!.slot, 'face');
   assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'glasses_pink_y2k')!.slot, 'face');

@@ -45,7 +45,13 @@ function loadInitialEventThemeOverride(): EventThemeOverride {
   if (typeof window === 'undefined') return 'auto';
   try {
     const raw = window.localStorage.getItem(DEBUG_EVENT_THEME_STORAGE_KEY);
-    if (raw === 'default' || raw === 'newyear' || raw === 'valentine' || raw === 'auto') {
+    if (
+      raw === 'default' ||
+      raw === 'newyear' ||
+      raw === 'valentine' ||
+      raw === 'march8' ||
+      raw === 'auto'
+    ) {
       return raw;
     }
     return 'auto';
@@ -60,7 +66,9 @@ export function getDebugEventThemeOverride(): EventThemeOverride {
 
 export function setDebugEventThemeOverride(mode: EventThemeOverride): EventThemeOverride {
   const normalized: EventThemeOverride =
-    mode === 'default' || mode === 'newyear' || mode === 'valentine' ? mode : 'auto';
+    mode === 'default' || mode === 'newyear' || mode === 'valentine' || mode === 'march8'
+      ? mode
+      : 'auto';
   debugEventThemeOverride = normalized;
   if (typeof window !== 'undefined') {
     try {

@@ -105,6 +105,7 @@ export const TopHud: React.FC = () => {
 
   const isNewYear = activeEventTheme === 'newyear';
   const isValentine = activeEventTheme === 'valentine';
+  const isMarch8 = activeEventTheme === 'march8';
 
   const tapStampsRef = useRef<number[]>([]);
 
@@ -143,7 +144,13 @@ export const TopHud: React.FC = () => {
           <PixelIcon
             name="swap"
             className={`h-3.5 w-3.5 shrink-0 ${
-              isNewYear ? 'text-[#f5c451]' : isValentine ? 'text-[#ff9ad5]' : 'text-[#e879f9]'
+              isNewYear
+                ? 'text-[#f5c451]'
+                : isValentine
+                  ? 'text-[#ff9ad5]'
+                  : isMarch8
+                    ? 'text-[#66f2ce]'
+                    : 'text-[#e879f9]'
             }`}
           />
         </button>
@@ -187,10 +194,14 @@ export const TopHud: React.FC = () => {
                     ? 'text-[#f5c451]'
                     : isValentine
                       ? 'text-[#ff69b4]'
-                      : 'text-[#f0abfc]'
+                      : isMarch8
+                        ? 'text-[#ff8fb8]'
+                        : 'text-[#f0abfc]'
                   : isValentine
                     ? 'text-[#ffd1eb]'
-                    : 'text-[#efe6ff]'
+                    : isMarch8
+                      ? 'text-[#d1faee]'
+                      : 'text-[#efe6ff]'
               }`}
             />
           </button>
@@ -214,7 +225,9 @@ export const TopHud: React.FC = () => {
                     ? 'text-[#fff6dd]'
                     : isValentine
                       ? 'text-[#ffd1eb]'
-                      : 'text-[#efe6ff]'
+                      : isMarch8
+                        ? 'text-[#d1faee]'
+                        : 'text-[#efe6ff]'
                   : 'text-[#9d88bd]'
               }`}
             />
@@ -242,7 +255,9 @@ export const TopHud: React.FC = () => {
                     ? 'text-[#f5c451]'
                     : isValentine
                       ? 'text-[#ff9ad5]'
-                      : 'text-[#d8b4fe]'
+                      : isMarch8
+                        ? 'text-[#66f2ce]'
+                        : 'text-[#d8b4fe]'
               }`}
             />
           </button>
@@ -272,12 +287,16 @@ export const TopHud: React.FC = () => {
                     ? 'text-[#ffe082]'
                     : isValentine
                       ? 'text-[#ffd1eb]'
-                      : 'text-[#f5d0fe]'
+                      : isMarch8
+                        ? 'text-[#ff8fb8]'
+                        : 'text-[#f5d0fe]'
                   : isNewYear
                     ? 'text-[#fff6dd]'
                     : isValentine
                       ? 'text-[#ffd1eb]'
-                      : 'text-[#efe6ff]'
+                      : isMarch8
+                        ? 'text-[#d1faee]'
+                        : 'text-[#efe6ff]'
               }`}
             />
           </button>
@@ -325,13 +344,25 @@ export const TopHud: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <span
                 className={`inline-flex items-center gap-0.5 font-pixel text-[9px] leading-none ${
-                  isNewYear ? 'text-[#f5c451]' : isValentine ? 'text-[#ff9ad5]' : 'text-[#e879f9]'
+                  isNewYear
+                    ? 'text-[#f5c451]'
+                    : isValentine
+                      ? 'text-[#ff9ad5]'
+                      : isMarch8
+                        ? 'text-[#66f2ce]'
+                        : 'text-[#e879f9]'
                 }`}
               >
                 <PixelIcon
                   name="star"
                   className={`h-2.5 w-2.5 ${
-                    isNewYear ? 'text-[#ffe082]' : isValentine ? 'text-[#ffd1eb]' : 'text-[#f0abfc]'
+                    isNewYear
+                      ? 'text-[#ffe082]'
+                      : isValentine
+                        ? 'text-[#ffd1eb]'
+                        : isMarch8
+                          ? 'text-[#ff8fb8]'
+                          : 'text-[#f0abfc]'
                   }`}
                 />
                 {friendshipLevel}

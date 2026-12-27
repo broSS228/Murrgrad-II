@@ -114,11 +114,19 @@ export async function preloadAllGameAssets(
     PS2_STATIC_ASSETS.roomBoyValentine,
     PS2_STATIC_ASSETS.itemValentineBox,
   ];
+  const march8EventAssets = [
+    PS2_STATIC_ASSETS.roomMarinaMarch8,
+    PS2_STATIC_ASSETS.roomBoyMarch8,
+    PS2_STATIC_ASSETS.itemTulipPs1,
+  ];
   const allUnique = Array.from(
     new Set(
-      [...newYearEventAssets, ...valentineEventAssets, ...Object.values(PS2_STATIC_ASSETS)].filter(
-        (val): val is string => typeof val === 'string' && val.length > 0,
-      ),
+      [
+        ...newYearEventAssets,
+        ...valentineEventAssets,
+        ...march8EventAssets,
+        ...Object.values(PS2_STATIC_ASSETS),
+      ].filter((val): val is string => typeof val === 'string' && val.length > 0),
     ),
   );
   // Гарантируем, что базовый котёнок идёт самым первым, а новогодние фоны и коробки — сразу в пуле

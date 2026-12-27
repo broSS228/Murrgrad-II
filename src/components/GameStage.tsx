@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {BED_SPOTS, VALENTINE_BOX_IMAGE} from '../config/assets';
+import {BED_SPOTS, MARCH8_TULIP_IMAGE, VALENTINE_BOX_IMAGE} from '../config/assets';
+import {MARCH8_TOTAL_TULIPS, getMarch8FoundCount} from '../game/march8Event';
 import {getRemainingNyGiftCount, shouldShowNyGiftsButton} from '../game/newYearEvent';
 import {getUnclaimedUnlockedValentineCount} from '../game/valentineEvent';
 import {useGameStore} from '../store/useGameStore';
@@ -9,6 +10,7 @@ import {MurrCoinIcon} from './MurrCoinIcon';
 import {NewYearGarlandOverlay} from './NewYearGarlandOverlay';
 import {RoomDecorOverlay} from './RoomDecorOverlay';
 import {SeasonalAtmosphereOverlay} from './SeasonalAtmosphereOverlay';
+import {SpringAtmosphereShimmer} from './SpringAtmosphereShimmer';
 import {ValentineGarlandOverlay} from './ValentineGarlandOverlay';
 import {CatboyRoomScene} from './rooms/CatboyRoomScene';
 import {MarinaRoomScene} from './rooms/MarinaRoomScene';
@@ -46,6 +48,7 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
     openMailOnSubTab,
     setIsNyGiftsOpen,
     setIsValentineEventOpen,
+    setIsMarch8ModalOpen,
     petKitten,
     tapDoggy,
     toggleSleep,
@@ -54,6 +57,7 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
 
   const isNewYear = activeEventTheme === 'newyear';
   const isValentine = activeEventTheme === 'valentine';
+  const isMarch8 = activeEventTheme === 'march8';
   const remainingNyGifts = getRemainingNyGiftCount(state.nyGiftBoxesClaimed);
   const showNyGiftsButton = shouldShowNyGiftsButton(state, activeEventTheme);
   const unclaimedValentineCount = isValentine
@@ -63,6 +67,8 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
         debugFlags.eventThemeOverride === 'valentine',
       )
     : 0;
+  const march8FoundCount = getMarch8FoundCount(state.march8Tulips);
+  const march8PrizeReady = march8FoundCount >= MARCH8_TOTAL_TULIPS && !state.march8RewardClaimed;
 
   const cleanSpeech = useMemo(() => sanitizeDialogueText(speechText), [speechText]);
   const speechChars = useMemo(() => Array.from(cleanSpeech), [cleanSpeech]);
@@ -140,9 +146,10 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
       {/* Unlocked Room Decor from Уют-кейс (positioned safely below TopHud) */}
       <RoomDecorOverlay />
 
-      {/* Живая анимированная гирлянда вдоль верхнего стыка потолка */}
+      {/* Живая анимированная гирлянда / весеннее солнечное мерцание */}
       {isNewYear && <NewYearGarlandOverlay />}
       {isValentine && <ValentineGarlandOverlay />}
+      {isMarch8 && <SpringAtmosphereShimmer />}
 
       {/* Сезонная атмосфера праздников (снежинки / сердечки / весенние лепестки) */}
       <SeasonalAtmosphereOverlay
@@ -151,7 +158,9 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
             ? 'snow'
             : isValentine
               ? 'hearts'
-              : (activeHolidayEvent?.atmosphere ?? null)
+              : isMarch8
+                ? 'petals'
+                : (activeHolidayEvent?.atmosphere ?? null)
         }
       />
 
@@ -321,6 +330,48 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
         </button>
       )}
 
+      {/* Компактная мятно-розовая PS1-кнопка счётчика букета «🌷 X/8» / «💐 ПРИЗ!» у правого края комнаты */}
+      {isMarch8 && (
+        <button
+          type="button"
+          data-testid="room-march8-quest-btn"
+          data-prize-ready={march8PrizeReady ? 'true' : 'false'}
+          onClick={() => {
+            soundEngine.playUiConfirm(state.preferences.soundEnabled);
+            setIsMarch8ModalOpen(true);
+          }}
+          aria-label={
+            march8PrizeReady
+              ? 'Забрать весенний приз за 8 тюльпанов'
+              : `Открыть весенний квест — собрано ${march8FoundCount} из ${MARCH8_TOTAL_TULIPS} тюльпанов`
+          }
+          className={`absolute top-[calc(140px+var(--safe-top))] right-2.5 z-[26] flex min-h-[38px] items-center gap-1.5 rounded-[3px] border-2 px-2.5 py-1 active:translate-y-[1px] ${
+            march8PrizeReady
+              ? 'march8-prize-pulse border-[#fde047] bg-gradient-to-b from-[#b45309]/95 via-[#9d174d]/95 to-[#164a42]/95 text-[#fef08a]'
+              : 'march8-btn-pulse border-[#5de8c5] bg-gradient-to-b from-[#174840]/95 to-[#0b2722]/95 text-[#effef9]'
+          }`}
+        >
+          <Ps1Screws inset="tight" />
+          <img
+            src={MARCH8_TULIP_IMAGE}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            style={{imageRendering: 'pixelated'}}
+            className="h-5 w-5 shrink-0 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]"
+          />
+          <span
+            className={`font-pixel-body text-[11px] leading-none font-extrabold tracking-[-0.02em] whitespace-nowrap uppercase drop-shadow-[0_1px_0_#041411] ${
+              march8PrizeReady ? 'text-[#fef08a]' : 'text-[#effef9]'
+            }`}
+          >
+            {march8PrizeReady
+              ? '💐 ПРИЗ!'
+              : `🌷 ${march8FoundCount}/${MARCH8_TOTAL_TULIPS}`}
+          </span>
+        </button>
+      )}
+
       {/* Компактный парящий 3D-модуль «СПАТЬ / РАЗБУДИТЬ» над нижней навигацией */}
       <button
         type="button"
@@ -347,7 +398,13 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
             <PixelIcon
               name="zzz"
               className={`h-3.5 w-3.5 ${
-                isNewYear ? 'text-[#f5c451]' : isValentine ? 'text-[#ff9ad5]' : 'text-[#e879f9]'
+                isNewYear
+                  ? 'text-[#f5c451]'
+                  : isValentine
+                    ? 'text-[#ff9ad5]'
+                    : isMarch8
+                      ? 'text-[#66f2ce]'
+                      : 'text-[#e879f9]'
               }`}
             />
             <span className="font-pixel-body text-[11px] leading-none font-bold text-[#f5eeff] uppercase">

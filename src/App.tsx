@@ -7,6 +7,7 @@ import {TopHud} from './components/TopHud';
 import {FridgeSheet} from './components/sheets/FridgeSheet';
 import {GamesSheet} from './components/sheets/GamesSheet';
 import {MailSheet} from './components/sheets/MailSheet';
+import {March8QuestModal} from './components/sheets/March8QuestModal';
 import {MusicPlayerSheet} from './components/sheets/MusicPlayerSheet';
 import {NewYearGiftsModal} from './components/sheets/NewYearGiftsModal';
 import {SettingsModal} from './components/sheets/SettingsModal';
@@ -46,6 +47,8 @@ const MurrgradAppShell: React.FC = () => {
     setIsNyGiftsOpen,
     isValentineEventOpen,
     setIsValentineEventOpen,
+    isMarch8ModalOpen,
+    setIsMarch8ModalOpen,
     isDebugMenuOpen,
     isDebugAuthOpen,
     resolvedTheme,
@@ -70,6 +73,8 @@ const MurrgradAppShell: React.FC = () => {
     setIsNyGiftsOpen: s.setIsNyGiftsOpen,
     isValentineEventOpen: s.isValentineEventOpen,
     setIsValentineEventOpen: s.setIsValentineEventOpen,
+    isMarch8ModalOpen: s.isMarch8ModalOpen,
+    setIsMarch8ModalOpen: s.setIsMarch8ModalOpen,
     isDebugMenuOpen: s.isDebugMenuOpen,
     isDebugAuthOpen: s.isDebugAuthOpen,
     resolvedTheme: s.resolvedTheme,
@@ -101,6 +106,7 @@ const MurrgradAppShell: React.FC = () => {
     isSettingsOpen ||
     isNyGiftsOpen ||
     isValentineEventOpen ||
+    isMarch8ModalOpen ||
     isDebugMenuOpen ||
     isDebugAuthOpen;
 
@@ -111,9 +117,11 @@ const MurrgradAppShell: React.FC = () => {
           ? 'bg-[radial-gradient(ellipse_at_top,#173f33_0%,#0b211a_58%,#040e0b_100%)]'
           : activeEventTheme === 'valentine'
             ? 'bg-[radial-gradient(ellipse_at_top,#521740_0%,#26091e_58%,#11030d_100%)]'
-            : resolvedTheme === 'night'
-              ? 'bg-[radial-gradient(ellipse_at_top,#2a1647_0%,#110820_58%,#080412_100%)]'
-              : 'bg-[radial-gradient(ellipse_at_top,#fde2f3_0%,#e9d5ff_55%,#ddd6fe_100%)]'
+            : activeEventTheme === 'march8'
+              ? 'bg-[radial-gradient(ellipse_at_top,#1b5249_0%,#0d2b26_58%,#041210_100%)]'
+              : resolvedTheme === 'night'
+                ? 'bg-[radial-gradient(ellipse_at_top,#2a1647_0%,#110820_58%,#080412_100%)]'
+                : 'bg-[radial-gradient(ellipse_at_top,#fde2f3_0%,#e9d5ff_55%,#ddd6fe_100%)]'
       }`}
     >
       {/*
@@ -236,6 +244,12 @@ const MurrgradAppShell: React.FC = () => {
         <ValentineEventModal
           isOpen={isValentineEventOpen}
           onClose={() => setIsValentineEventOpen(false)}
+        />
+
+        {/* Модалка весеннего квеста «8 МАРТА: Собери 8 тюльпанов 🌷» */}
+        <March8QuestModal
+          isOpen={isMarch8ModalOpen}
+          onClose={() => setIsMarch8ModalOpen(false)}
         />
 
         {/* 5-Tab Bottom Navigation Bar */}

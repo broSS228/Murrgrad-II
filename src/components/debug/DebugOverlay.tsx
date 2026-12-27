@@ -21,6 +21,7 @@ import {
   WARDROBE_ITEMS,
 } from '../../data/stage2Content';
 import {formatDateKey} from '../../game/gameLogic';
+import {getMarch8FoundCount, MARCH8_TOTAL_TULIPS} from '../../game/march8Event';
 import {
   getRemainingNyGiftCount,
   type EventThemeOverride,
@@ -82,6 +83,7 @@ export const DebugOverlay: React.FC = () => {
     runDebugResetDailyReward,
     runDebugResetNyGiftBoxes,
     runDebugResetValentineEvent,
+    runDebugResetMarch8Quest,
     runDebugTriggerAnim,
     runDebugFactoryReset,
   } = useGameStore();
@@ -847,7 +849,9 @@ export const DebugOverlay: React.FC = () => {
                     ? 'НГ-А 🎄'
                     : activeEventTheme === 'valentine'
                       ? '14 ФЕВ 💘'
-                      : 'Обычная'}
+                      : activeEventTheme === 'march8'
+                        ? '8 МАРТА 🌷'
+                        : 'Обычная'}
                 </span>
               </div>
 
@@ -858,13 +862,16 @@ export const DebugOverlay: React.FC = () => {
                     {id: 'default', label: 'ОБЫЧНАЯ'},
                     {id: 'newyear', label: 'НОВЫЙ ГОД (НГ-А)'},
                     {id: 'valentine', label: '14 ФЕВРАЛЯ'},
+                    {id: 'march8', label: '8 МАРТА (М1)'},
                   ] as const satisfies ReadonlyArray<{id: EventThemeOverride; label: string}>
                 ).map((opt) => {
                   const isActive = debugFlags.eventThemeOverride === opt.id;
                   const activeClasses =
                     opt.id === 'valentine'
                       ? 'border-pink-400 bg-pink-500/25 text-pink-100'
-                      : 'border-amber-400 bg-amber-500/25 text-amber-100';
+                      : opt.id === 'march8'
+                        ? 'border-teal-300 bg-teal-500/25 text-teal-100'
+                        : 'border-amber-400 bg-amber-500/25 text-amber-100';
                   return (
                     <button
                       key={opt.id}
@@ -875,6 +882,8 @@ export const DebugOverlay: React.FC = () => {
                         flashNote(`Тема: ${opt.label}`);
                       }}
                       className={`rounded-xl border px-1.5 py-2 text-[10px] leading-tight font-extrabold active:scale-95 ${
+                        opt.id === 'march8' ? 'col-span-2' : ''
+                      } ${
                         isActive
                           ? activeClasses
                           : 'border-white/15 bg-white/5 text-slate-300'
@@ -919,6 +928,20 @@ export const DebugOverlay: React.FC = () => {
                   </button>
                 );
               })()}
+
+              <button
+                type="button"
+                data-testid="debug-reset-march8-btn"
+                onClick={() => {
+                  runDebugResetMarch8Quest();
+                  flashNote('Квест 8 тюльпанов сброшен');
+                }}
+                className="mt-1.5 w-full rounded-xl border border-teal-300/45 bg-teal-500/15 px-2.5 py-2 text-[11px] font-extrabold text-teal-100 active:scale-95"
+              >
+                СБРОСИТЬ КВЕСТ 8 ТЮЛЬПАНОВ (найдено{' '}
+                {getMarch8FoundCount(state.march8Tulips)}/{MARCH8_TOTAL_TULIPS}
+                {state.march8RewardClaimed ? ' · приз забран' : ''})
+              </button>
             </section>
 
             {/* Секция 5: Симулятор даты */}

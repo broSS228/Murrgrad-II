@@ -5,7 +5,7 @@ export type WardrobeSlot = 'top' | 'neck' | 'ears' | 'face' | 'head' | 'special'
 export type CaseId = 'common_case' | 'legendary_case';
 export type LootKind = 'wardrobe' | 'decor' | 'food_pack' | 'coupon';
 export type MythicVisualId = 'mythic_ps1_halo' | 'mythic_prism_aura' | 'mythic_cyber_crown';
-export type EventVisualId = 'valentine_heart_headband';
+export type EventVisualId = 'valentine_heart_headband' | 'march8_flower_crown';
 
 const VALENTINE_HEADBAND_PREVIEW_SVG =
   "data:image/svg+xml;utf8," +
@@ -29,6 +29,32 @@ const VALENTINE_HEADBAND_PREVIEW_SVG =
       '<rect x="19" y="8" width="6" height="2" fill="#ff4da6"/>' +
       '<rect x="21" y="10" width="2" height="1" fill="#d9267a"/>' +
       '<rect x="19" y="4" width="2" height="1" fill="#ffd1eb"/>' +
+    '</svg>',
+  );
+
+const MARCH8_FLOWER_CROWN_PREVIEW_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 22" shape-rendering="crispEdges">' +
+      '<rect x="3" y="11" width="30" height="4" fill="#134e4a"/>' +
+      '<rect x="5" y="10" width="26" height="4" fill="#2dd4bf"/>' +
+      '<rect x="7" y="12" width="22" height="2" fill="#5de8c5"/>' +
+      '<rect x="2" y="12" width="4" height="3" fill="#34d399"/>' +
+      '<rect x="30" y="12" width="4" height="3" fill="#34d399"/>' +
+      '<rect x="5" y="6" width="6" height="5" fill="#ff6aa9"/>' +
+      '<rect x="6" y="5" width="2" height="2" fill="#ffd1e6"/>' +
+      '<rect x="9" y="5" width="2" height="2" fill="#ff8fb8"/>' +
+      '<rect x="15" y="4" width="6" height="6" fill="#ff4d94"/>' +
+      '<rect x="16" y="3" width="2" height="2" fill="#ffe4f0"/>' +
+      '<rect x="19" y="3" width="2" height="2" fill="#ff8fb8"/>' +
+      '<rect x="17" y="6" width="2" height="2" fill="#fde047"/>' +
+      '<rect x="25" y="6" width="6" height="5" fill="#ff6aa9"/>' +
+      '<rect x="26" y="5" width="2" height="2" fill="#ffd1e6"/>' +
+      '<rect x="29" y="5" width="2" height="2" fill="#ff8fb8"/>' +
+      '<rect x="11" y="8" width="4" height="4" fill="#ffffff"/>' +
+      '<rect x="12" y="9" width="2" height="2" fill="#fde047"/>' +
+      '<rect x="21" y="8" width="4" height="4" fill="#ffffff"/>' +
+      '<rect x="22" y="9" width="2" height="2" fill="#fde047"/>' +
     '</svg>',
   );
 
@@ -465,6 +491,16 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     rarity: 'epic',
     emoji: '💘',
     assetPath: VALENTINE_HEADBAND_PREVIEW_SVG,
+    isEventVisual: true,
+  },
+  {
+    id: 'march8_flower_crown',
+    name: 'Цветочный венок 🌷',
+    description: 'Весенний венок из розовых тюльпанов, белых ромашек и мятных листочков за сбор всех 8 тюльпанов к 8 Марта!',
+    slot: 'head',
+    rarity: 'legendary',
+    emoji: '🌷',
+    assetPath: MARCH8_FLOWER_CROWN_PREVIEW_SVG,
     isEventVisual: true,
   },
   // --- Легендарные (legendary) ---

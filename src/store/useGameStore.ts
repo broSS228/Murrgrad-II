@@ -118,6 +118,14 @@ import {
   type ValentineGameFinishResult,
   type ValentineGameId,
 } from '../game/valentineEvent';
+import {
+  applyClaimMarch8Reward,
+  applyCollectMarch8Tulip,
+  debugResetMarch8Quest,
+  type March8RewardClaimResult,
+  type March8TulipCollectResult,
+  type March8TulipId,
+} from '../game/march8Event';
 import {decodeSaveCode, encodeSaveCode} from '../game/saveBackup';
 import {
   notifyCouponActivated,
@@ -254,6 +262,10 @@ interface GameStoreContextValue {
   setIsValentineEventOpen: (open: boolean) => void;
   claimValentineDay: (dayId: ValentineDayId) => ValentineClaimResult;
   finishValentineGame: (gameId: ValentineGameId, metric: number) => ValentineGameFinishResult;
+  isMarch8ModalOpen: boolean;
+  setIsMarch8ModalOpen: (open: boolean) => void;
+  collectMarch8Tulip: (tulipId: March8TulipId) => March8TulipCollectResult;
+  claimMarch8Reward: () => March8RewardClaimResult;
   unreadMailCount: number;
   canClaimTodayDailyReward: boolean;
   claimTodayDailyReward: () => ClaimDailyRewardResult;
@@ -291,6 +303,7 @@ interface GameStoreContextValue {
   runDebugResetDailyReward: () => void;
   runDebugResetNyGiftBoxes: () => void;
   runDebugResetValentineEvent: () => void;
+  runDebugResetMarch8Quest: () => void;
   runDebugTriggerAnim: (anim: DebugAnimAction) => void;
   runDebugFactoryReset: (preserveCalibration: boolean) => void;
 }
@@ -364,6 +377,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isNyGiftsOpen, setIsNyGiftsOpen] = useState<boolean>(false);
   const [isValentineEventOpen, setIsValentineEventOpen] = useState<boolean>(false);
+  const [isMarch8ModalOpen, setIsMarch8ModalOpen] = useState<boolean>(false);
   const [assetsReady, setAssetsReady] = useState<boolean>(false);
   const [customSprites, setCustomSprites] = useState<Record<string, string>>(() =>
     loadCustomSprites(),
@@ -684,7 +698,9 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
           ? '#0d261f'
           : activeEventTheme === 'valentine'
             ? '#2c0e22'
-            : '#140b24',
+            : activeEventTheme === 'march8'
+              ? '#0f2d29'
+              : '#140b24',
       );
     }
   }, [resolvedTheme, activeEventTheme, commitState]);
@@ -1659,12 +1675,52 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     [commitState, showToast],
   );
 
+  const collectMarch8Tulip = useCallback(
+    (tulipId: March8TulipId): March8TulipCollectResult => {
+      const nowDate = getGameDate();
+      const res = applyCollectMarch8Tulip(stateRef.current, tulipId, nowDate.getTime());
+      if (!res.ok) return res;
+      commitState(res.nextState);
+      const soundOn = res.nextState.preferences.soundEnabled;
+      if (res.allCollected) {
+        soundEngine.playWinFanfare(soundOn, 'legendary');
+        setCelebrateSpinTick((t) => t + 1);
+        showSpeech('Ура!! Все 8 тюльпанов собраны — забирай свой весенний приз! 💐🌷', 5800);
+      } else {
+        soundEngine.playWinFanfare(soundOn, 'rare');
+      }
+      showToast(res.toastText);
+      return res;
+    },
+    [commitState, showSpeech, showToast],
+  );
+
+  const claimMarch8Reward = useCallback((): March8RewardClaimResult => {
+    const nowDate = getGameDate();
+    const res = applyClaimMarch8Reward(stateRef.current, nowDate.getTime());
+    if (!res.ok) return res;
+    commitState(res.nextState);
+    setCelebrateSpinTick((t) => t + 1);
+    const soundOn = res.nextState.preferences.soundEnabled;
+    soundEngine.playWinFanfare(soundOn, 'legendary');
+    showToast(`8 Марта: +${res.coinsAwarded} 🪙 · +1 Легендарный кейс · Цветочный венок 🌷`);
+    showSpeech(
+      'С 8 Марта, Мариночка!! В Шкафу уже ждёт «Цветочный венок 🌷» и Легендарный кейс 💐✨',
+      6000,
+    );
+    return res;
+  }, [commitState, showSpeech, showToast]);
+
   const runDebugResetNyGiftBoxes = useCallback(() => {
     commitState(debugResetNyGiftBoxes(stateRef.current, getGameDate().getTime()));
   }, [commitState]);
 
   const runDebugResetValentineEvent = useCallback(() => {
     commitState(debugResetValentineEvent(stateRef.current, getGameDate().getTime()));
+  }, [commitState]);
+
+  const runDebugResetMarch8Quest = useCallback(() => {
+    commitState(debugResetMarch8Quest(stateRef.current, getGameDate().getTime()));
   }, [commitState]);
 
   const runDebugAddCoins = useCallback(
@@ -1877,6 +1933,10 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       setIsValentineEventOpen,
       claimValentineDay,
       finishValentineGame,
+      isMarch8ModalOpen,
+      setIsMarch8ModalOpen,
+      collectMarch8Tulip,
+      claimMarch8Reward,
       unreadMailCount,
       canClaimTodayDailyReward,
       claimTodayDailyReward,
@@ -1913,6 +1973,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       runDebugResetDailyReward,
       runDebugResetNyGiftBoxes,
       runDebugResetValentineEvent,
+      runDebugResetMarch8Quest,
       runDebugTriggerAnim,
       runDebugFactoryReset,
     }),
@@ -1984,6 +2045,9 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       isValentineEventOpen,
       claimValentineDay,
       finishValentineGame,
+      isMarch8ModalOpen,
+      collectMarch8Tulip,
+      claimMarch8Reward,
       unreadMailCount,
       canClaimTodayDailyReward,
       claimTodayDailyReward,
@@ -2020,6 +2084,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       runDebugResetDailyReward,
       runDebugResetNyGiftBoxes,
       runDebugResetValentineEvent,
+      runDebugResetMarch8Quest,
       runDebugTriggerAnim,
       runDebugFactoryReset,
     ],

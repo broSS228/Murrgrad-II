@@ -4,6 +4,7 @@ import {FOOD_ITEMS, FRIDGE_SHELVES, type FoodItem} from '../../data/gameContent'
 import {useGameStore} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
 import {AssetImage} from '../AssetImage';
+import {March8TulipSpot} from '../March8TulipSpot';
 import {MurrCoinIcon} from '../MurrCoinIcon';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
 
@@ -401,6 +402,9 @@ export const FridgeSheet: React.FC<FridgeSheetProps> = ({isOpen, onClose}) => {
             );
           })}
         </div>
+
+        {/* Спрятанный весенний тюльпан квеста 8 Марта у края нижней решётки холодильника */}
+        <March8TulipSpot tulipId="fridge_shelf" className="right-2 bottom-2 z-20" sizeClass="h-9 w-9" />
       </section>
 
       {/* 3. НИЖНЯЯ ПАНЕЛЬ ДЕЙСТВИЙ ATOMIC PURPLE (над нижней навигацией) */}

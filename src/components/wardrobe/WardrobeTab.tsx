@@ -12,6 +12,7 @@ import {useGameStore} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
 import {AssetImage} from '../AssetImage';
 import {KittenCharacter} from '../KittenCharacter';
+import {March8TulipSpot} from '../March8TulipSpot';
 import {MythicClassifiedPreview, MythicItemThumbnail} from '../MythicVisuals';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
 
@@ -488,6 +489,9 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
             <span>СОХР</span>
           </button>
         </div>
+
+        {/* Спрятанный весенний тюльпан квеста 8 Марта в правом нижнем углу 3D-подиума */}
+        <March8TulipSpot tulipId="wardrobe_podium" className="right-2.5 bottom-2 z-30" sizeClass="h-10 w-10" />
       </section>
 
       {/* Скрытая дебаг-панель калибровки слоёв (видна ТОЛЬКО при включённом дебаг-флаге) */}

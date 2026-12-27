@@ -201,11 +201,12 @@ test('Wardrobe equip toggle (including special mythic aura) and Coupon activatio
   assert.equal(secondTry.ok, false);
 });
 
-test('All 27 PNG items + 3 wearable mythics + 1 Valentine headband = 31 wardrobe items and 13 warm romantic + mythic coupons exist', () => {
+test('All 27 PNG items + 3 wearable mythics + 2 event head items = 32 wardrobe items and 13 warm romantic + mythic coupons exist', () => {
   const mythicWardrobeItems = WARDROBE_ITEMS.filter((i) => i.rarity === 'mythic');
   assert.equal(mythicWardrobeItems.length, 3);
-  assert.equal(WARDROBE_ITEMS.length, 31);
+  assert.equal(WARDROBE_ITEMS.length, 32);
   assert.equal(WARDROBE_ITEMS.some((i) => i.id === 'valentine_heart_headband'), true);
+  assert.equal(WARDROBE_ITEMS.some((i) => i.id === 'march8_flower_crown'), true);
   assert.equal(COUPON_TEMPLATES.length, 13);
   assert.equal(COUPON_TEMPLATES.some((c) => c.id === 'mythic_platinum_coupon'), true);
 });

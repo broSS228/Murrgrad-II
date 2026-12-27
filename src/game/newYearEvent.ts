@@ -5,7 +5,7 @@ import {
   type NyGiftBoxesClaimed,
 } from './gameLogic';
 
-export type EventThemeId = 'default' | 'newyear' | 'valentine';
+export type EventThemeId = 'default' | 'newyear' | 'valentine' | 'march8';
 export type EventThemeOverride = 'auto' | EventThemeId;
 export type NyGiftBoxId = 'red' | 'purple' | 'gold';
 
@@ -37,18 +37,27 @@ export interface NyGiftClaimResult {
  * В режиме `auto`:
  * - с 31 декабря по 7 января включительно включает «НГ-А» (`newyear`)
  * - с 12 февраля по 15 февраля включительно включает «Atomic Sakura-Pink» (`valentine`)
+ * - с 7 марта по 9 марта включительно включает «8 Марта: Мятный Кристалл» (`march8`)
  */
 export function resolveEventTheme(
   gameDate: Date,
   override: EventThemeOverride = 'auto',
 ): EventThemeId {
-  if (override === 'default' || override === 'newyear' || override === 'valentine') {
+  if (
+    override === 'default' ||
+    override === 'newyear' ||
+    override === 'valentine' ||
+    override === 'march8'
+  ) {
     return override;
   }
   const month = gameDate.getMonth() + 1;
   const day = gameDate.getDate();
   if (month === 2 && day >= 12 && day <= 15) {
     return 'valentine';
+  }
+  if (month === 3 && day >= 7 && day <= 9) {
+    return 'march8';
   }
   const holiday = getActiveHolidayEvent(gameDate);
   return holiday?.id === 'new_year' ? 'newyear' : 'default';

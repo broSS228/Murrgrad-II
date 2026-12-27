@@ -11,6 +11,7 @@ const NAV_ITEMS: {
   icon: PixelIconName;
   nyIcon: PixelIconName;
   valIcon: PixelIconName;
+  m8Icon: PixelIconName;
 }[] = [
   {
     id: 'room',
@@ -19,6 +20,7 @@ const NAV_ITEMS: {
     icon: 'room',
     nyIcon: 'nyRoom',
     valIcon: 'valRoom',
+    m8Icon: 'm8Room',
   },
   {
     id: 'fridge',
@@ -27,6 +29,7 @@ const NAV_ITEMS: {
     icon: 'fridge',
     nyIcon: 'nyFridge',
     valIcon: 'valFridge',
+    m8Icon: 'm8Fridge',
   },
   {
     id: 'wardrobe',
@@ -35,6 +38,7 @@ const NAV_ITEMS: {
     icon: 'wardrobe',
     nyIcon: 'nyWardrobe',
     valIcon: 'valWardrobe',
+    m8Icon: 'm8Wardrobe',
   },
   {
     id: 'games',
@@ -43,6 +47,7 @@ const NAV_ITEMS: {
     icon: 'games',
     nyIcon: 'nyGames',
     valIcon: 'valGames',
+    m8Icon: 'm8Games',
   },
   {
     id: 'mail',
@@ -51,6 +56,7 @@ const NAV_ITEMS: {
     icon: 'mail',
     nyIcon: 'nyMail',
     valIcon: 'valMail',
+    m8Icon: 'm8Mail',
   },
 ];
 
@@ -59,6 +65,7 @@ export const BottomNav: React.FC = () => {
     useGameStore();
   const isNewYear = activeEventTheme === 'newyear';
   const isValentine = activeEventTheme === 'valentine';
+  const isMarch8 = activeEventTheme === 'march8';
 
   const handleSelect = (id: NavTabId) => {
     soundEngine.playUiTick(state.preferences.soundEnabled);
@@ -77,10 +84,16 @@ export const BottomNav: React.FC = () => {
     >
       {/* 5 раздельных парящих квадратных 3D-кнопок из полупрозрачного пластика */}
       <div className="pointer-events-auto grid grid-cols-5 items-stretch gap-1.5">
-        {NAV_ITEMS.map(({id, label, ariaLabel, icon, nyIcon, valIcon}) => {
+        {NAV_ITEMS.map(({id, label, ariaLabel, icon, nyIcon, valIcon, m8Icon}) => {
           const isActive = activeTab === id;
           const showMailBadge = id === 'mail' && unreadMailCount > 0;
-          const iconName = isNewYear ? nyIcon : isValentine ? valIcon : icon;
+          const iconName = isNewYear
+            ? nyIcon
+            : isValentine
+              ? valIcon
+              : isMarch8
+                ? m8Icon
+                : icon;
           return (
             <button
               key={id}
@@ -105,7 +118,9 @@ export const BottomNav: React.FC = () => {
                       ? 'border-[#f5c451] bg-[#7f1d1d] shadow-[0_0_8px_rgba(245,196,81,0.85)]'
                       : isValentine
                         ? 'border-[#ff9ad5] bg-[#be185d] shadow-[0_0_8px_rgba(255,77,166,0.9)]'
-                        : 'border-[#f472b6] bg-[#581c87] shadow-[0_0_8px_rgba(244,114,182,0.85)]'
+                        : isMarch8
+                          ? 'border-[#66f2ce] bg-[#be326e] shadow-[0_0_8px_rgba(255,143,184,0.9)]'
+                          : 'border-[#f472b6] bg-[#581c87] shadow-[0_0_8px_rgba(244,114,182,0.85)]'
                   }`}
                 >
                   {unreadMailCount > 9 ? '9+' : unreadMailCount}
@@ -122,9 +137,13 @@ export const BottomNav: React.FC = () => {
                       ? isActive
                         ? 'scale-105 text-[#ffd1eb] drop-shadow-[0_0_7px_rgba(255,77,166,0.95)]'
                         : 'text-[#ff9ad5]'
-                      : isActive
-                        ? 'scale-105 text-[#f5d0fe] drop-shadow-[0_0_6px_rgba(240,171,252,0.85)]'
-                        : 'text-[#d8c4f4]'
+                      : isMarch8
+                        ? isActive
+                          ? 'scale-105 text-[#ffe4f0] drop-shadow-[0_0_7px_rgba(102,242,206,0.95)]'
+                          : 'text-[#66f2ce]'
+                        : isActive
+                          ? 'scale-105 text-[#f5d0fe] drop-shadow-[0_0_6px_rgba(240,171,252,0.85)]'
+                          : 'text-[#d8c4f4]'
                 }`}
               />
               <span
@@ -137,9 +156,13 @@ export const BottomNav: React.FC = () => {
                       ? isActive
                         ? 'text-[#fff5fb]'
                         : 'text-[#f8bede]'
-                      : isActive
-                        ? 'text-white'
-                        : 'text-[#dfd0f5]'
+                      : isMarch8
+                        ? isActive
+                          ? 'text-[#ffffff]'
+                          : 'text-[#d1faee]'
+                        : isActive
+                          ? 'text-white'
+                          : 'text-[#dfd0f5]'
                 }`}
               >
                 {label}

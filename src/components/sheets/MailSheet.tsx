@@ -31,6 +31,7 @@ import {
 import {DAILY_REWARDS_SCHEDULE} from '../../game/stage3Logic';
 import {useGameStore, type MailSubTabId} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
+import {March8TulipSpot} from '../March8TulipSpot';
 import {MurrCoinIcon} from '../MurrCoinIcon';
 import {PWAInstallButton} from '../PWAInstallButton';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
@@ -989,6 +990,13 @@ export const MailSheet: React.FC<MailSheetProps> = ({isOpen, onClose}) => {
             </div>
           );
         })()}
+
+        {/* Спрятанный весенний тюльпан квеста 8 Марта в углу окна Почты */}
+        <March8TulipSpot
+          tulipId="mail_screen"
+          className="right-3 bottom-[calc(82px+var(--safe-bottom))] z-30"
+          sizeClass="h-10 w-10"
+        />
       </div>
     </div>
   );

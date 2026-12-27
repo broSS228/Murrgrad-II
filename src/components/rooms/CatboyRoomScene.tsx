@@ -1,11 +1,14 @@
 import React from 'react';
 import {
   DEFAULT_ROOM_IMAGES,
+  MARCH8_ROOM_IMAGES,
   NEW_YEAR_ROOM_IMAGES,
+  VALENTINE_ROOM_IMAGES,
   resolveRoomBackdropSrc,
 } from '../../config/assets';
 import type {ResolvedTheme} from '../../game/gameLogic';
 import {useGameStore} from '../../store/useGameStore';
+import {March8TulipSpot} from '../March8TulipSpot';
 
 interface CatboyRoomSceneProps {
   theme: ResolvedTheme;
@@ -22,7 +25,13 @@ export const CatboyRoomScene: React.FC<CatboyRoomSceneProps> = ({
   const isNight = theme === 'night';
 
   const fallbackSrc =
-    activeEventTheme === 'newyear' ? NEW_YEAR_ROOM_IMAGES.catboy : DEFAULT_ROOM_IMAGES.catboy;
+    activeEventTheme === 'newyear'
+      ? NEW_YEAR_ROOM_IMAGES.catboy
+      : activeEventTheme === 'valentine'
+        ? VALENTINE_ROOM_IMAGES.catboy
+        : activeEventTheme === 'march8'
+          ? MARCH8_ROOM_IMAGES.catboy
+          : DEFAULT_ROOM_IMAGES.catboy;
   const resolved = assetsReady
     ? resolveRoomBackdropSrc('catboy', isNight, activeEventTheme)
     : {src: fallbackSrc, isNativeNightAsset: false};
@@ -63,6 +72,10 @@ export const CatboyRoomScene: React.FC<CatboyRoomSceneProps> = ({
           className="animate-sub-pulse pointer-events-none absolute top-[54%] right-[12%] z-10 h-28 w-28 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(232,121,249,0.44)_0%,rgba(168,85,247,0.16)_48%,transparent_72%)]"
         />
       )}
+
+      {/* Спрятанные весенние тюльпаны квеста 8 Марта (у окна и у края кровати) */}
+      <March8TulipSpot tulipId="boy_window" className="top-[30%] left-[37%] z-[22]" sizeClass="h-9 w-9" />
+      <March8TulipSpot tulipId="boy_bed" className="right-[7%] bottom-[34%] z-[22]" sizeClass="h-10 w-10" />
     </div>
   );
 };

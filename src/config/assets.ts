@@ -37,6 +37,7 @@ import giftNyRedImg from '../assets/images/gift-ny-red.png';
 import glassesPinkY2kImg from '../assets/images/glasses-pink-y2k.png';
 import glassesRoundRedImg from '../assets/images/glasses-round-red.png';
 import glassesSquareBlackImg from '../assets/images/glasses-square-black.png';
+import itemTulipPs1Img from '../assets/images/item-tulip-ps1.png';
 import itemValentineBoxImg from '../assets/images/item-valentine-box.png';
 import kittenBlackImg from '../assets/images/kitten-black.png';
 import kittenGingerImg from '../assets/images/kitten-ginger.png';
@@ -46,9 +47,11 @@ import kittenSleepImg from '../assets/images/kitten-sleep.png';
 import kittenWhiteImg from '../assets/images/kitten-white.png';
 import pendantBeeImg from '../assets/images/pendant-bee.png';
 import pendantCordStoneImg from '../assets/images/pendant-cord-stone.png';
+import roomBoyMarch8Img from '../assets/images/room-boy-march8.jpg';
 import roomBoyNewYearImg from '../assets/images/room-boy-newyear.jpg';
 import roomBoyImg from '../assets/images/room-boy-ps1.png';
 import roomBoyValentineImg from '../assets/images/room-boy-valentine.jpg';
+import roomMarinaMarch8Img from '../assets/images/room-marina-march8.jpg';
 import roomMarinaNewYearImg from '../assets/images/room-marina-newyear.jpg';
 import roomMarinaImg from '../assets/images/room-marina-ps1.png';
 import roomMarinaValentineImg from '../assets/images/room-marina-valentine.jpg';
@@ -92,6 +95,9 @@ export const PS2_STATIC_ASSETS = {
   roomMarinaValentine: roomMarinaValentineImg,
   roomBoyValentine: roomBoyValentineImg,
   itemValentineBox: itemValentineBoxImg,
+  roomMarinaMarch8: roomMarinaMarch8Img,
+  roomBoyMarch8: roomBoyMarch8Img,
+  itemTulipPs1: itemTulipPs1Img,
   giftNyRed: giftNyRedImg,
   giftNyPurple: giftNyPurpleImg,
   giftNyGold: giftNyGoldImg,
@@ -304,6 +310,13 @@ export const VALENTINE_ROOM_IMAGES: Record<RoomAssetKey, string> = {
 
 export const VALENTINE_BOX_IMAGE = itemValentineBoxImg;
 
+export const MARCH8_ROOM_IMAGES: Record<RoomAssetKey, string> = {
+  marina: roomMarinaMarch8Img,
+  catboy: roomBoyMarch8Img,
+};
+
+export const MARCH8_TULIP_IMAGE = itemTulipPs1Img;
+
 export const NY_GIFT_BOX_IMAGES = {
   red: giftNyRedImg,
   purple: giftNyPurpleImg,
@@ -474,6 +487,7 @@ export const ASSETS = {
       photo: roomMarinaImg,
       newyear: roomMarinaNewYearImg,
       valentine: roomMarinaValentineImg,
+      march8: roomMarinaMarch8Img,
       day: '/assets/rooms/marina_day.png',
       night: '/assets/rooms/marina_night.png',
     },
@@ -481,6 +495,7 @@ export const ASSETS = {
       photo: roomBoyImg,
       newyear: roomBoyNewYearImg,
       valentine: roomBoyValentineImg,
+      march8: roomBoyMarch8Img,
       day: '/assets/rooms/catboy_day.png',
       night: '/assets/rooms/catboy_night.png',
     },
@@ -490,6 +505,7 @@ export const ASSETS = {
     purple: giftNyPurpleImg,
     gold: giftNyGoldImg,
     valentineBox: itemValentineBoxImg,
+    march8Tulip: itemTulipPs1Img,
   },
   /**
    * Базовые ретро PS2-спрайты котёнка (прямые ES-импорты) + опциональные эмоции из `public/assets/`.
@@ -679,6 +695,12 @@ export function resolveRoomBackdropSrc(
   if (eventTheme === 'valentine') {
     return {
       src: VALENTINE_ROOM_IMAGES[room] || DEFAULT_ROOM_IMAGES[room],
+      isNativeNightAsset: false,
+    };
+  }
+  if (eventTheme === 'march8') {
+    return {
+      src: MARCH8_ROOM_IMAGES[room] || DEFAULT_ROOM_IMAGES[room],
       isNativeNightAsset: false,
     };
   }

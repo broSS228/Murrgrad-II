@@ -12,6 +12,7 @@ import {soundEngine} from '../../utils/soundEngine';
 import {NeonArkanoidGame, type ArcadeLiveHud} from '../games/NeonArkanoidGame';
 import {NeonRiderGame} from '../games/NeonRiderGame';
 import {SUIKA_TIERS, SuikaFoodGame} from '../games/SuikaFoodGame';
+import {March8TulipSpot} from '../March8TulipSpot';
 import {MurrCoinIcon} from '../MurrCoinIcon';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
 
@@ -379,6 +380,15 @@ export const GamesSheet: React.FC<GamesSheetProps> = ({isOpen, onClose, isShakin
               </div>
             </div>
           </div>
+        )}
+
+        {/* Спрятанный весенний тюльпан квеста 8 Марта в углу зала PS1 ARCADE (не поверх игр!) */}
+        {activeGame === 'menu' && (
+          <March8TulipSpot
+            tulipId="arcade_hall"
+            className="bottom-[calc(82px+var(--safe-bottom))] left-3 z-30"
+            sizeClass="h-10 w-10"
+          />
         )}
 
         {activeGame === 'neon_rider' && (

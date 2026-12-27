@@ -89,6 +89,11 @@ export type PixelIconName =
   | 'valWardrobe'
   | 'valGames'
   | 'valMail'
+  | 'm8Room'
+  | 'm8Fridge'
+  | 'm8Wardrobe'
+  | 'm8Games'
+  | 'm8Mail'
   | 'swap'
   | 'music'
   | 'soundOn'
@@ -336,6 +341,100 @@ export const PixelIcon: React.FC<{
           <rect x="5" y="7" width="6" height="2" fill="#ff2e7a" />
           <rect x="6" y="9" width="4" height="1" fill="#e11d48" />
           <rect x="7" y="10" width="2" height="1" fill="#be123c" />
+        </svg>
+      );
+    case 'm8Room':
+      // Пиксельный розовый тюльпан с мятным стеблем и листочками
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+          <rect x="4" y="2" width="2" height="2" fill="#ff8fb8" />
+          <rect x="7" y="1" width="2" height="2" fill="#ffd1e6" />
+          <rect x="10" y="2" width="2" height="2" fill="#ff8fb8" />
+          <rect x="4" y="4" width="8" height="3" fill="#ff5b9e" />
+          <rect x="5" y="7" width="6" height="2" fill="#e11d74" />
+          <rect x="6" y="4" width="2" height="2" fill="#ffe4f0" />
+          <rect x="7" y="9" width="2" height="6" fill="#5de8c5" />
+          <rect x="4" y="11" width="3" height="2" fill="#34d399" />
+          <rect x="9" y="10" width="3" height="2" fill="#34d399" />
+          <rect x="5" y="13" width="2" height="1" fill="#10b981" />
+          <rect x="9" y="12" width="2" height="1" fill="#10b981" />
+        </svg>
+      );
+    case 'm8Fridge':
+      // Пиксельный весенний тортик с клубничкой и кремом
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+          <rect x="7" y="1" width="2" height="1" fill="#5de8c5" />
+          <rect x="6" y="2" width="4" height="3" fill="#ff4d7d" />
+          <rect x="7" y="3" width="1" height="1" fill="#ffe4ec" />
+          <rect x="3" y="5" width="10" height="3" fill="#fff5f9" />
+          <rect x="4" y="7" width="2" height="2" fill="#fff5f9" />
+          <rect x="10" y="7" width="2" height="2" fill="#fff5f9" />
+          <rect x="3" y="8" width="10" height="2" fill="#ff8fb8" />
+          <rect x="3" y="10" width="10" height="3" fill="#fcd39d" />
+          <rect x="2" y="13" width="12" height="2" fill="#66f2ce" />
+        </svg>
+      );
+    case 'm8Wardrobe':
+      // Пиксельный цветочный венок из мятных листочков и розовых бутонов
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+          <rect x="5" y="2" width="6" height="2" fill="#34d399" />
+          <rect x="3" y="4" width="2" height="2" fill="#5de8c5" />
+          <rect x="11" y="4" width="2" height="2" fill="#5de8c5" />
+          <rect x="2" y="6" width="2" height="4" fill="#34d399" />
+          <rect x="12" y="6" width="2" height="4" fill="#34d399" />
+          <rect x="3" y="10" width="2" height="2" fill="#5de8c5" />
+          <rect x="11" y="10" width="2" height="2" fill="#5de8c5" />
+          <rect x="5" y="12" width="6" height="2" fill="#34d399" />
+          {/* Розовые цветочки и жёлтые сердцевинки */}
+          <rect x="6" y="1" width="4" height="3" fill="#ff6aa9" />
+          <rect x="7" y="2" width="2" height="1" fill="#fde047" />
+          <rect x="2" y="5" width="3" height="3" fill="#ff8fb8" />
+          <rect x="3" y="6" width="1" height="1" fill="#fde047" />
+          <rect x="11" y="5" width="3" height="3" fill="#ff8fb8" />
+          <rect x="12" y="6" width="1" height="1" fill="#fde047" />
+          <rect x="6" y="11" width="4" height="3" fill="#ff6aa9" />
+          <rect x="7" y="12" width="2" height="1" fill="#fde047" />
+        </svg>
+      );
+    case 'm8Games':
+      // Мятный PS1-геймпад с маленьким розовым цветочком в центре
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+          <rect x="2" y="4" width="12" height="7" fill="#5de8c5" />
+          <rect x="1" y="6" width="2" height="6" fill="#2dd4bf" />
+          <rect x="13" y="6" width="2" height="6" fill="#2dd4bf" />
+          <rect x="4" y="6" width="1" height="3" fill="#0b2421" />
+          <rect x="3" y="7" width="3" height="1" fill="#0b2421" />
+          <rect x="11" y="6" width="1" height="1" fill="#ff5b9e" />
+          <rect x="12" y="7" width="1" height="1" fill="#fde047" />
+          <rect x="11" y="8" width="1" height="1" fill="#ff8fb8" />
+          <rect x="10" y="7" width="1" height="1" fill="#ffffff" />
+          {/* Розовый цветочек в центре контроллера */}
+          <rect x="7" y="6" width="2" height="1" fill="#ff6aa9" />
+          <rect x="6" y="7" width="4" height="1" fill="#ff6aa9" />
+          <rect x="7" y="8" width="2" height="1" fill="#ff6aa9" />
+          <rect x="7" y="7" width="2" height="1" fill="#fde047" />
+        </svg>
+      );
+    case 'm8Mail':
+      // Весенняя открытка с розовым тюльпаном
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+          <rect x="1" y="3" width="14" height="10" fill="#ecfdf5" />
+          <rect x="1" y="3" width="14" height="1" fill="#5de8c5" />
+          <rect x="1" y="12" width="14" height="1" fill="#5de8c5" />
+          <rect x="1" y="3" width="1" height="10" fill="#5de8c5" />
+          <rect x="14" y="3" width="1" height="10" fill="#5de8c5" />
+          <rect x="2" y="4" width="2" height="2" fill="#f9a8c4" />
+          <rect x="12" y="4" width="2" height="2" fill="#f9a8c4" />
+          {/* Мини-тюльпан на открытке */}
+          <rect x="6" y="5" width="4" height="3" fill="#ff5b9e" />
+          <rect x="7" y="4" width="2" height="1" fill="#ff8fb8" />
+          <rect x="7" y="8" width="2" height="3" fill="#10b981" />
+          <rect x="5" y="9" width="2" height="1" fill="#34d399" />
+          <rect x="9" y="9" width="2" height="1" fill="#34d399" />
         </svg>
       );
     case 'swap':

@@ -151,6 +151,54 @@
     --ps1-scroll-thumb: rgba(255, 77, 166, 0.45);
   }
 
+  /* Ивентовая тема «8 МАРТА: Мятный Кристалл и Розовое Золото» (7–9 мар или ручной режим в Дебаге) */
+  [data-event-theme='march8'] {
+    --ps1-bevel-light: rgba(93, 232, 197, 0.84);
+    --ps1-bevel-mid: rgba(249, 168, 196, 0.56);
+    --ps1-bevel-dark: #071917;
+    --ps1-stroke: #051311;
+    --ps1-ink: #f4fffc;
+    --ps1-muted: #bcefe2;
+    --ps1-module-bg: linear-gradient(180deg, rgba(23, 64, 58, 0.86) 0%, rgba(15, 45, 41, 0.92) 100%);
+    --ps1-module-inset: rgba(93, 232, 197, 0.28);
+    --ps1-window-bg: linear-gradient(180deg, rgba(23, 64, 58, 0.96) 0%, rgba(12, 36, 33, 0.98) 100%);
+    --ps1-window-inset: rgba(93, 232, 197, 0.3);
+    --ps1-titlebar-bg: linear-gradient(90deg, rgba(28, 86, 77, 0.95) 0%, rgba(15, 48, 43, 0.97) 100%);
+    --ps1-titlebar-top: rgba(102, 242, 206, 0.82);
+    --ps1-titlebar-left: rgba(249, 168, 196, 0.65);
+    --ps1-lcd-bg: rgba(6, 22, 20, 0.9);
+    --ps1-lcd-dark: #03100e;
+    --ps1-lcd-light: rgba(102, 242, 206, 0.5);
+    --ps1-btn-bg: linear-gradient(180deg, rgba(27, 76, 68, 0.88) 0%, rgba(15, 45, 41, 0.94) 100%);
+    --ps1-btn-inset: rgba(93, 232, 197, 0.26);
+    --ps1-btn-pressed-light: rgba(255, 143, 184, 0.78);
+    --ps1-btn-active-bg: linear-gradient(180deg, rgba(40, 108, 96, 0.95) 0%, rgba(19, 58, 52, 0.97) 100%);
+    --ps1-btn-active-border: #ff8fb8;
+    --ps1-btn-active-glow: rgba(102, 242, 206, 0.68);
+    --ps1-btn-active-inset: rgba(255, 143, 184, 0.34);
+    --ps1-btn-primary-bg: linear-gradient(180deg, #ff8fb8 0%, #ec5b96 55%, #be326e 100%);
+    --ps1-btn-primary-top: #ffe0ec;
+    --ps1-btn-primary-left: #f9a8c4;
+    --ps1-btn-primary-right: #4c102a;
+    --ps1-btn-primary-bottom: #2f0819;
+    --ps1-btn-primary-glow: rgba(255, 143, 184, 0.58);
+    --ps1-btn-primary-ink: #ffffff;
+    --ps1-slot-bg: linear-gradient(180deg, rgba(12, 37, 34, 0.93) 0%, rgba(7, 23, 21, 0.96) 100%);
+    --ps1-slot-dark: #04110f;
+    --ps1-slot-light: rgba(93, 232, 197, 0.45);
+    --ps1-screw-bg: #f9a8c4;
+    --ps1-screw-shadow: #071917;
+    --ps1-screw-ring: rgba(255, 219, 233, 0.6);
+    --ps1-dialogue-fill-1: #143b35;
+    --ps1-dialogue-fill-2: #10312c;
+    --ps1-dialogue-fill-3: #0c2622;
+    --ps1-dialogue-highlight: #66f2ce;
+    --ps1-dialogue-arrow: #ff8fb8;
+    --ps1-dialogue-arrow-glow: rgba(255, 143, 184, 0.92);
+    --ps1-sheet-bg: linear-gradient(180deg, rgba(23, 64, 58, 0.97) 0%, rgba(11, 33, 30, 0.98) 100%);
+    --ps1-scroll-thumb: rgba(93, 232, 197, 0.46);
+  }
+
   /* Загрузочный BIOS PS1 всегда сохраняет оригинальный Atomic Purple */
   [data-testid='ps1-boot-screen'] {
     --ps1-bevel-light: rgba(196, 164, 255, 0.72);
@@ -1536,6 +1584,96 @@
   animation: valEventBtnPulse 2.2s ease-in-out infinite;
 }
 
+/* =====================================================================
+ * MARCH 8 EVENT «МЯТНЫЙ КРИСТАЛЛ И РОЗОВОЕ ЗОЛОТО» — TULIPS & SPRING SUN
+ * ===================================================================== */
+@keyframes march8TulipSway {
+  0%, 100% {
+    transform: rotate(-4deg) translateY(0px);
+    filter: drop-shadow(0 0 6px rgba(255, 182, 212, 0.85)) drop-shadow(0 0 11px rgba(253, 224, 71, 0.45));
+  }
+  50% {
+    transform: rotate(4deg) translateY(-2.5px);
+    filter: drop-shadow(0 0 9px rgba(255, 143, 184, 0.95)) drop-shadow(0 0 14px rgba(102, 242, 206, 0.55));
+  }
+}
+
+.march8-tulip-sway {
+  transform-origin: bottom center;
+  animation: march8TulipSway 2.4s ease-in-out infinite;
+}
+
+@keyframes march8SparkleBurst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1.15);
+  }
+  70% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(var(--sp-x, 18px), var(--sp-y, -22px), 0) scale(0.4);
+  }
+}
+
+.march8-sparkle-burst {
+  animation: march8SparkleBurst 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes march8SunShimmer {
+  0%, 100% {
+    opacity: 0.32;
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    opacity: 0.56;
+    transform: translateY(2px) scale(1.03);
+  }
+}
+
+.march8-sun-shimmer {
+  animation: march8SunShimmer 5.2s ease-in-out infinite;
+}
+
+@keyframes march8BtnPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px #051311,
+      0 0 10px rgba(93, 232, 197, 0.52),
+      inset 0 0 8px rgba(255, 143, 184, 0.28);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px #051311,
+      0 0 17px rgba(255, 143, 184, 0.85),
+      inset 0 0 12px rgba(102, 242, 206, 0.42);
+  }
+}
+
+.march8-btn-pulse {
+  animation: march8BtnPulse 2.3s ease-in-out infinite;
+}
+
+@keyframes march8PrizePulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px #051311,
+      0 0 12px rgba(253, 224, 71, 0.72),
+      inset 0 0 10px rgba(253, 224, 71, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px #051311,
+      0 0 22px rgba(253, 224, 71, 0.96),
+      inset 0 0 14px rgba(255, 143, 184, 0.48);
+  }
+}
+
+.march8-prize-pulse {
+  animation: march8PrizePulse 1.7s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .boot-kitten-spin-3d,
   .boot-podium-ring,
@@ -1573,7 +1711,12 @@
   .ny-gift-rock,
   .ny-gift-shake,
   .ny-firework-spark,
-  .val-event-btn-pulse {
+  .val-event-btn-pulse,
+  .march8-tulip-sway,
+  .march8-sparkle-burst,
+  .march8-sun-shimmer,
+  .march8-btn-pulse,
+  .march8-prize-pulse {
     animation: none !important;
   }
 }

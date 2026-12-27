@@ -443,6 +443,65 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
       );
     }
 
+    if (equipped.head === 'march8_flower_crown') {
+      return (
+        <div
+          data-testid="layer-march8-flower-crown"
+          className="pointer-events-none absolute z-[45] flex items-center justify-center"
+          style={{
+            left: `${50 + off.x}%`,
+            top: `${16.5 + off.y}%`,
+            width: `${40 * off.scale}%`,
+            transform: `translate(-50%, -50%) translateZ(10px)${isFlippedBack ? ' scaleX(-1)' : ''}`,
+          }}
+        >
+          <svg
+            viewBox="0 0 40 22"
+            shapeRendering="crispEdges"
+            aria-label="Цветочный венок 8 Марта"
+            className="h-auto w-full drop-shadow-[0_2px_4px_rgba(15,45,41,0.55)]"
+          >
+            {/* Мятно-изумрудная основа венка и листочки */}
+            <rect x="4" y="12" width="32" height="5" fill="#0f2d29" />
+            <rect x="2" y="14" width="5" height="4" fill="#0f2d29" />
+            <rect x="33" y="14" width="5" height="4" fill="#0f2d29" />
+            <rect x="5" y="13" width="30" height="3" fill="#1d9a7c" />
+            <rect x="7" y="12" width="26" height="2" fill="#5de8c5" />
+            <rect x="3" y="15" width="4" height="2" fill="#34d399" />
+            <rect x="33" y="15" width="4" height="2" fill="#34d399" />
+            {/* Дополнительные мятные лепестки */}
+            <rect x="9" y="16" width="3" height="2" fill="#5de8c5" />
+            <rect x="28" y="16" width="3" height="2" fill="#5de8c5" />
+            <rect x="18" y="16" width="4" height="2" fill="#34d399" />
+            {/* Левый розовый тюльпан */}
+            <rect x="5" y="6" width="7" height="6" fill="#be185d" />
+            <rect x="6" y="7" width="5" height="4" fill="#ff6aa9" />
+            <rect x="6" y="5" width="2" height="2" fill="#ff8fb8" />
+            <rect x="10" y="5" width="2" height="2" fill="#ff8fb8" />
+            <rect x="7" y="7" width="2" height="1" fill="#ffe4f0" />
+            {/* Центральный крупный тюльпан */}
+            <rect x="16" y="4" width="8" height="7" fill="#be185d" />
+            <rect x="17" y="5" width="6" height="5" fill="#ff4d94" />
+            <rect x="17" y="3" width="2" height="2" fill="#ff8fb8" />
+            <rect x="21" y="3" width="2" height="2" fill="#ff8fb8" />
+            <rect x="19" y="4" width="2" height="2" fill="#ffe4f0" />
+            <rect x="19" y="7" width="2" height="2" fill="#fde047" />
+            {/* Правый розовый тюльпан */}
+            <rect x="28" y="6" width="7" height="6" fill="#be185d" />
+            <rect x="29" y="7" width="5" height="4" fill="#ff6aa9" />
+            <rect x="29" y="5" width="2" height="2" fill="#ff8fb8" />
+            <rect x="33" y="5" width="2" height="2" fill="#ff8fb8" />
+            <rect x="30" y="7" width="2" height="1" fill="#ffe4f0" />
+            {/* Белые пиксельные ромашки между тюльпанами */}
+            <rect x="12" y="9" width="4" height="4" fill="#fff7fb" />
+            <rect x="13" y="10" width="2" height="2" fill="#fde047" />
+            <rect x="24" y="9" width="4" height="4" fill="#fff7fb" />
+            <rect x="25" y="10" width="2" height="2" fill="#fde047" />
+          </svg>
+        </div>
+      );
+    }
+
     if (equipped.head !== 'winter_beanie' && equipped.head !== 'black_cap') return null;
 
     const isCap = equipped.head === 'black_cap';

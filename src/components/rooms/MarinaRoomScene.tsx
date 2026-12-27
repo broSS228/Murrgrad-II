@@ -1,11 +1,14 @@
 import React from 'react';
 import {
   DEFAULT_ROOM_IMAGES,
+  MARCH8_ROOM_IMAGES,
   NEW_YEAR_ROOM_IMAGES,
+  VALENTINE_ROOM_IMAGES,
   resolveRoomBackdropSrc,
 } from '../../config/assets';
 import type {ResolvedTheme} from '../../game/gameLogic';
 import {useGameStore} from '../../store/useGameStore';
+import {March8TulipSpot} from '../March8TulipSpot';
 
 interface MarinaRoomSceneProps {
   theme: ResolvedTheme;
@@ -24,7 +27,13 @@ export const MarinaRoomScene: React.FC<MarinaRoomSceneProps> = ({
   const isNight = theme === 'night';
 
   const fallbackSrc =
-    activeEventTheme === 'newyear' ? NEW_YEAR_ROOM_IMAGES.marina : DEFAULT_ROOM_IMAGES.marina;
+    activeEventTheme === 'newyear'
+      ? NEW_YEAR_ROOM_IMAGES.marina
+      : activeEventTheme === 'valentine'
+        ? VALENTINE_ROOM_IMAGES.marina
+        : activeEventTheme === 'march8'
+          ? MARCH8_ROOM_IMAGES.marina
+          : DEFAULT_ROOM_IMAGES.marina;
   const resolved = assetsReady
     ? resolveRoomBackdropSrc('marina', isNight, activeEventTheme)
     : {src: fallbackSrc, isNativeNightAsset: false};
@@ -97,6 +106,10 @@ export const MarinaRoomScene: React.FC<MarinaRoomSceneProps> = ({
           </span>
         )}
       </button>
+
+      {/* Спрятанные весенние тюльпаны квеста 8 Марта (на комоде у вазы и у стула — не перекрывают котёнка и собачку!) */}
+      <March8TulipSpot tulipId="marina_dresser" className="top-[49%] left-[5%] z-[22]" sizeClass="h-10 w-10" />
+      <March8TulipSpot tulipId="marina_chair" className="top-[62%] left-[24%] z-[22]" sizeClass="h-9 w-9" />
     </div>
   );
 };
