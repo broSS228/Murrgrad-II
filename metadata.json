@@ -1,0 +1,6 @@
+{
+  "name": "Муррград",
+  "description": "Уютная мобильная игра-тамагочи для Марины с пушистым котёнком с фиолетовыми глазами, двумя комнатами, холодильником вкусняшек, плеером и почтой.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

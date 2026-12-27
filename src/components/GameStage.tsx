@@ -1,0 +1,395 @@
+import React, {useEffect, useMemo, useState} from 'react';
+import {BED_SPOTS, VALENTINE_BOX_IMAGE} from '../config/assets';
+import {getRemainingNyGiftCount, shouldShowNyGiftsButton} from '../game/newYearEvent';
+import {getUnclaimedUnlockedValentineCount} from '../game/valentineEvent';
+import {useGameStore} from '../store/useGameStore';
+import {soundEngine} from '../utils/soundEngine';
+import {KittenCharacter} from './KittenCharacter';
+import {MurrCoinIcon} from './MurrCoinIcon';
+import {NewYearGarlandOverlay} from './NewYearGarlandOverlay';
+import {RoomDecorOverlay} from './RoomDecorOverlay';
+import {SeasonalAtmosphereOverlay} from './SeasonalAtmosphereOverlay';
+import {ValentineGarlandOverlay} from './ValentineGarlandOverlay';
+import {CatboyRoomScene} from './rooms/CatboyRoomScene';
+import {MarinaRoomScene} from './rooms/MarinaRoomScene';
+import {PixelIcon, Ps1Screws} from './ui/Ps1Hardware';
+
+function sanitizeDialogueText(raw: string): string {
+  // Гарантирует отсутствие висячего дефиса в конце реплики
+  return raw.replace(/[\s\-–—]+$/, '').trim();
+}
+
+interface GameStageProps {
+  isRoomPaused?: boolean;
+}
+
+export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
+  const {
+    state,
+    resolvedTheme,
+    kittenMood,
+    sleepPhase,
+    wakeStretchTick,
+    speechText,
+    isSpeechVisible,
+    floatingItems,
+    flyingFood,
+    dogBarking,
+    petBounceTick,
+    celebrateSpinTick,
+    isMusicPlaying,
+    activeHolidayEvent,
+    activeEventTheme,
+    gameDate,
+    debugFlags,
+    canClaimTodayDailyReward,
+    openMailOnSubTab,
+    setIsNyGiftsOpen,
+    setIsValentineEventOpen,
+    petKitten,
+    tapDoggy,
+    toggleSleep,
+    wakeUpFromBed,
+  } = useGameStore();
+
+  const isNewYear = activeEventTheme === 'newyear';
+  const isValentine = activeEventTheme === 'valentine';
+  const remainingNyGifts = getRemainingNyGiftCount(state.nyGiftBoxesClaimed);
+  const showNyGiftsButton = shouldShowNyGiftsButton(state, activeEventTheme);
+  const unclaimedValentineCount = isValentine
+    ? getUnclaimedUnlockedValentineCount(
+        state.valentineClaimed,
+        gameDate,
+        debugFlags.eventThemeOverride === 'valentine',
+      )
+    : 0;
+
+  const cleanSpeech = useMemo(() => sanitizeDialogueText(speechText), [speechText]);
+  const speechChars = useMemo(() => Array.from(cleanSpeech), [cleanSpeech]);
+  const [typedLength, setTypedLength] = useState<number>(speechChars.length);
+
+  // Эффект печатной машинки по кодовым точкам (не режет эмодзи пополам и не оставляет висячих дефисов)
+  useEffect(() => {
+    if (speechChars.length === 0) {
+      setTypedLength(0);
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || isRoomPaused) {
+      setTypedLength(speechChars.length);
+      return;
+    }
+
+    setTypedLength(1);
+    const total = speechChars.length;
+    const timer = window.setInterval(() => {
+      setTypedLength((prev) => {
+        if (prev >= total) {
+          window.clearInterval(timer);
+          return total;
+        }
+        return prev + 1;
+      });
+    }, 20);
+
+    return () => window.clearInterval(timer);
+  }, [speechChars, isRoomPaused]);
+
+  const activeRoom = state.preferences.activeRoom;
+  const bedSpot = BED_SPOTS[activeRoom];
+  const isAtBedPosition = sleepPhase === 'walking_to_bed' || sleepPhase === 'sleeping';
+  const isSleepModeActive = sleepPhase === 'walking_to_bed' || sleepPhase === 'sleeping';
+
+  const anchorLeft = isAtBedPosition ? bedSpot.left : '50%';
+  const anchorBottom = isAtBedPosition ? bedSpot.bottom : '12%';
+  const anchorScale = isAtBedPosition ? bedSpot.scale : 1;
+
+  const transitionDurationClass =
+    sleepPhase === 'walking_to_bed'
+      ? 'duration-[1000ms]'
+      : sleepPhase === 'waking_up'
+        ? 'duration-[900ms]'
+        : 'duration-500';
+
+  const showBubble = isSpeechVisible && sleepPhase !== 'sleeping' && speechChars.length > 0;
+  const visibleSpeech = speechChars.slice(0, typedLength).join('');
+
+  return (
+    <main
+      data-room-paused={isRoomPaused ? 'true' : undefined}
+      className={`relative h-full w-full overflow-hidden ${isRoomPaused ? 'room-animations-paused' : ''}`}
+    >
+      {/* Room Background Scene */}
+      {activeRoom === 'marina' ? (
+        <MarinaRoomScene
+          theme={resolvedTheme}
+          isSleeping={isSleepModeActive}
+          dogBarking={dogBarking}
+          onTapDoggy={tapDoggy}
+        />
+      ) : (
+        <CatboyRoomScene
+          theme={resolvedTheme}
+          isSleeping={isSleepModeActive}
+          isMusicPlaying={isMusicPlaying}
+        />
+      )}
+
+      {/* Unlocked Room Decor from Уют-кейс (positioned safely below TopHud) */}
+      <RoomDecorOverlay />
+
+      {/* Живая анимированная гирлянда вдоль верхнего стыка потолка */}
+      {isNewYear && <NewYearGarlandOverlay />}
+      {isValentine && <ValentineGarlandOverlay />}
+
+      {/* Сезонная атмосфера праздников (снежинки / сердечки / весенние лепестки) */}
+      <SeasonalAtmosphereOverlay
+        kind={
+          isNewYear
+            ? 'snow'
+            : isValentine
+              ? 'hearts'
+              : (activeHolidayEvent?.atmosphere ?? null)
+        }
+      />
+
+      {/* Ретро PS1 диалоговое окно котёнка с чётким JetBrains Mono и мигающим треугольником ▼ */}
+      {showBubble && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-4 bottom-[calc(12%+min(380px,max(320px,44dvh))+6px)] z-[26] flex justify-center transition-all duration-150"
+        >
+          <div
+            data-testid="kitten-dialogue-box"
+            className="ps1-module relative max-w-[308px] px-3.5 pt-2.5 pr-7 pb-2.5 text-left"
+          >
+            <Ps1Screws inset="tight" />
+            <p className="font-pixel-body text-[13.5px] leading-snug font-semibold text-[#faf5ff] drop-shadow-[0_1px_0_#090410]">
+              {visibleSpeech}
+            </p>
+            {/* Мигающий пиксельный треугольник ▼ в правом нижнем углу */}
+            <span
+              aria-hidden="true"
+              style={{
+                color: 'var(--ps1-dialogue-arrow)',
+                filter: 'drop-shadow(0 0 5px var(--ps1-dialogue-arrow-glow))',
+              }}
+              className="animate-pixel-blink absolute right-2 bottom-1.5 font-pixel text-[10px] leading-none"
+            >
+              ▼
+            </span>
+            {/* Пиксельный ступенчатый хвостик вниз к котёнку */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 10"
+              shapeRendering="crispEdges"
+              className="pointer-events-none absolute -bottom-[9px] left-1/2 h-[10px] w-[16px] -translate-x-1/2"
+            >
+              <rect x="2" y="0" width="12" height="2" fill="var(--ps1-dialogue-fill-1)" />
+              <rect x="0" y="0" width="2" height="2" fill="var(--ps1-stroke)" />
+              <rect x="14" y="0" width="2" height="2" fill="var(--ps1-stroke)" />
+              <rect x="4" y="2" width="8" height="2" fill="var(--ps1-dialogue-fill-2)" />
+              <rect
+                x="2"
+                y="2"
+                width="2"
+                height="2"
+                fill="var(--ps1-dialogue-highlight)"
+                fillOpacity="0.65"
+              />
+              <rect x="12" y="2" width="2" height="2" fill="var(--ps1-stroke)" />
+              <rect x="6" y="4" width="4" height="2" fill="var(--ps1-dialogue-fill-3)" />
+              <rect x="4" y="4" width="2" height="2" fill="var(--ps1-stroke)" />
+              <rect x="10" y="4" width="2" height="2" fill="var(--ps1-stroke)" />
+              <rect x="6" y="6" width="4" height="2" fill="var(--ps1-stroke)" />
+            </svg>
+          </div>
+        </div>
+      )}
+
+      {/* Главный персонаж — плавно перемещается между центром паркета и кроватью при сне */}
+      <div
+        data-testid="kitten-stage-anchor"
+        data-sleep-phase={sleepPhase}
+        className={`absolute z-20 transition-[left,bottom,transform] ease-in-out ${transitionDurationClass}`}
+        style={{
+          left: anchorLeft,
+          bottom: anchorBottom,
+          transform: `translateX(-50%) scale(${anchorScale})`,
+          transformOrigin: 'bottom center',
+        }}
+      >
+        <KittenCharacter
+          mood={kittenMood}
+          sleepPhase={sleepPhase}
+          bounceTick={petBounceTick}
+          celebrateSpinTick={celebrateSpinTick}
+          wakeStretchTick={wakeStretchTick}
+          onPet={petKitten}
+          onWakeUp={wakeUpFromBed}
+          showFloorIntegration
+          roomContext={activeRoom}
+          themeContext={resolvedTheme}
+          sizeClass="h-[44dvh] min-h-[320px] max-h-[380px] aspect-square"
+        />
+      </div>
+
+      {/* Единая ретро-виньетка по краям всей сцены (комната + котёнок в одном кадре) */}
+      <div
+        aria-hidden="true"
+        className="retro-scene-vignette pointer-events-none absolute inset-0 z-[24]"
+      />
+
+      {/* Парящий 3D-модуль ежедневной награды «🎁 ДЕНЬ X» слева над нижней навигацией */}
+      {canClaimTodayDailyReward && (
+        <button
+          type="button"
+          data-testid="room-daily-reward-btn"
+          onClick={() => {
+            soundEngine.playUiConfirm(state.preferences.soundEnabled);
+            openMailOnSubTab('rewards');
+          }}
+          aria-label={`Забрать ежедневную награду — День ${state.dailyRewardDay}`}
+          className="ps1-btn-active absolute left-2.5 bottom-[calc(78px+var(--safe-bottom))] z-[26] flex min-h-[38px] items-center gap-1.5 border-[#fbbf24] px-3 py-1.5 shadow-[0_0_12px_rgba(251,191,36,0.45)]"
+        >
+          <Ps1Screws inset="tight" />
+          <span aria-hidden="true" className="text-sm leading-none">
+            🎁
+          </span>
+          <span className="font-pixel-body text-[11px] leading-none font-bold text-[#fde047] uppercase">
+            ДЕНЬ {state.dailyRewardDay}
+          </span>
+        </button>
+      )}
+
+      {/* Компактная золотая PS1-кнопка «🎁 ПОДАРКИ (X)» у правого края комнаты */}
+      {showNyGiftsButton && (
+        <button
+          type="button"
+          data-testid="room-ny-gifts-btn"
+          onClick={() => {
+            soundEngine.playUiConfirm(state.preferences.soundEnabled);
+            setIsNyGiftsOpen(true);
+          }}
+          aria-label={`Открыть новогодние подарки под ёлкой — осталось ${remainingNyGifts}`}
+          className="ny-gift-btn-pulse absolute right-2.5 bottom-[calc(124px+var(--safe-bottom))] z-[26] flex min-h-[38px] items-center gap-1 rounded-[3px] border-2 border-[#f5c451] bg-gradient-to-b from-[#1a4a3b]/95 to-[#0d261f]/95 px-2.5 py-1.5 text-[#ffe082] active:translate-y-[1px]"
+        >
+          <Ps1Screws inset="tight" />
+          <span aria-hidden="true" className="text-[13px] leading-none">
+            🎁
+          </span>
+          <span className="font-pixel-body text-[10.5px] leading-none font-extrabold tracking-[-0.02em] whitespace-nowrap text-[#ffe082] uppercase drop-shadow-[0_1px_0_#040d0a]">
+            ПОДАРКИ ({remainingNyGifts})
+          </span>
+        </button>
+      )}
+
+      {/* Компактная розовая PS1-кнопка «💘 ИВЕНТ» с иконкой коробки конфет у правого края комнаты */}
+      {isValentine && (
+        <button
+          type="button"
+          data-testid="room-valentine-event-btn"
+          onClick={() => {
+            soundEngine.playUiConfirm(state.preferences.soundEnabled);
+            setIsValentineEventOpen(true);
+          }}
+          aria-label="Открыть Валентинов Ивент 99 — подарки и мини-игры"
+          className="val-event-btn-pulse absolute top-[calc(140px+var(--safe-top))] right-2.5 z-[26] flex min-h-[38px] items-center gap-1.5 rounded-[3px] border-2 border-[#ff4da6] bg-gradient-to-b from-[#6b164c]/95 to-[#3a0d2b]/95 px-2.5 py-1 text-[#ffd1eb] active:translate-y-[1px]"
+        >
+          <Ps1Screws inset="tight" />
+          <img
+            src={VALENTINE_BOX_IMAGE}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            style={{imageRendering: 'pixelated'}}
+            className="h-5 w-5 shrink-0 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]"
+          />
+          <span className="font-pixel-body text-[11px] leading-none font-extrabold tracking-[-0.02em] whitespace-nowrap text-[#ffe3f3] uppercase drop-shadow-[0_1px_0_#190512]">
+            💘 ИВЕНТ
+          </span>
+          {unclaimedValentineCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="ps1-lcd inline-flex min-h-[16px] min-w-[16px] items-center justify-center border-[#ff9ad5] bg-[#be185d] px-1 font-pixel text-[8px] leading-none text-[#fef08a]"
+            >
+              {unclaimedValentineCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Компактный парящий 3D-модуль «СПАТЬ / РАЗБУДИТЬ» над нижней навигацией */}
+      <button
+        type="button"
+        data-testid="sleep-toggle-btn"
+        onClick={() => {
+          soundEngine.playUiTick(state.preferences.soundEnabled);
+          toggleSleep();
+        }}
+        aria-label={isSleepModeActive ? 'Разбудить котёнка' : 'Уложить котёнка спать на кроватку'}
+        className={`absolute right-2.5 bottom-[calc(78px+var(--safe-bottom))] z-[26] flex min-h-[38px] items-center gap-1.5 px-3 py-1.5 ${
+          isSleepModeActive ? 'ps1-btn-active' : 'ps1-btn'
+        }`}
+      >
+        <Ps1Screws inset="tight" />
+        {isSleepModeActive ? (
+          <>
+            <PixelIcon name="sun" className="h-3.5 w-3.5 text-[#fde047]" />
+            <span className="font-pixel-body text-[11px] leading-none font-bold text-[#fef08a] uppercase">
+              Разбудить
+            </span>
+          </>
+        ) : (
+          <>
+            <PixelIcon
+              name="zzz"
+              className={`h-3.5 w-3.5 ${
+                isNewYear ? 'text-[#f5c451]' : isValentine ? 'text-[#ff9ad5]' : 'text-[#e879f9]'
+              }`}
+            />
+            <span className="font-pixel-body text-[11px] leading-none font-bold text-[#f5eeff] uppercase">
+              Спать
+            </span>
+          </>
+        )}
+      </button>
+
+      {/* Flying Food Animation */}
+      {flyingFood && (
+        <div
+          key={flyingFood.id}
+          aria-hidden="true"
+          className="ps1-module animate-fly-food pointer-events-none absolute bottom-[260px] left-1/2 z-30 flex h-16 w-16 items-center justify-center text-4xl"
+        >
+          <Ps1Screws inset="tight" />
+          {flyingFood.emoji}
+        </div>
+      )}
+
+      {/* Floating Hearts / Coins / Stat Gains */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+        {floatingItems.map((item) => (
+          <span
+            key={item.id}
+            style={{left: `${item.x}%`, top: `${item.y}%`}}
+            className={`animate-float-up absolute inline-flex items-center gap-1 whitespace-nowrap font-pixel-body font-bold ${
+              item.kind === 'heart'
+                ? 'text-2xl text-[#e879f9] drop-shadow-[0_2px_0_#090410]'
+                : item.kind === 'coin'
+                  ? 'ps1-lcd border-[#fbbf24] px-2 py-0.5 font-pixel text-[10px] text-[#fde047]'
+                  : item.kind === 'dog'
+                    ? 'ps1-module px-2 py-0.5 text-xs text-[#f9a8d4]'
+                    : 'ps1-module px-2 py-0.5 text-xs text-[#e9d5ff]'
+            }`}
+          >
+            <span>{item.text}</span>
+            {item.kind === 'coin' && <MurrCoinIcon className="h-3.5 w-3.5" />}
+          </span>
+        ))}
+      </div>
+    </main>
+  );
+};
