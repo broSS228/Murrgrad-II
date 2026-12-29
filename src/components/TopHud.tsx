@@ -71,9 +71,7 @@ export const TopHud: React.FC = () => {
     activeRoom,
     sfx,
     incomeMultiplier,
-    resolvedTheme,
     switchRoom,
-    toggleDayNight,
     toggleSound,
     openDebugAuth,
     isMusicOpen,
@@ -90,9 +88,7 @@ export const TopHud: React.FC = () => {
     activeRoom: s.state.preferences.activeRoom,
     sfx: s.state.preferences.soundEnabled,
     incomeMultiplier: s.incomeMultiplier,
-    resolvedTheme: s.resolvedTheme,
     switchRoom: s.switchRoom,
-    toggleDayNight: s.toggleDayNight,
     toggleSound: s.toggleSound,
     openDebugAuth: s.openDebugAuth,
     isMusicOpen: s.isMusicOpen,
@@ -169,10 +165,12 @@ export const TopHud: React.FC = () => {
           </div>
         </div>
 
-        {/* 4 компактные квадратные 3D-кнопки: плеер, звук, день/ночь, настройки */}
+        {/* 3 компактные квадратные 3D-кнопки: плеер, звук, настройки */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
+            data-testid="music-hud-btn"
+            data-playing={isMusicPlaying ? 'true' : 'false'}
             onClick={() => {
               if (isMusicOpen) {
                 soundEngine.playUiBack(sfx);
@@ -182,13 +180,13 @@ export const TopHud: React.FC = () => {
               setIsMusicOpen(!isMusicOpen);
             }}
             aria-label={isMusicOpen ? 'Закрыть музыкальный плеер' : 'Открыть музыкальный плеер'}
-            className={`flex h-[34px] w-[31px] items-center justify-center ${
+            className={`relative flex h-[34px] w-[31px] items-center justify-center ${
               isMusicOpen || isMusicPlaying ? 'ps1-btn-active' : 'ps1-btn'
             }`}
           >
             <PixelIcon
               name="music"
-              className={`h-3.5 w-3.5 ${
+              className={`h-3.5 w-3.5 ${isMusicPlaying ? 'animate-pulse' : ''} ${
                 isMusicOpen || isMusicPlaying
                   ? isNewYear
                     ? 'text-[#f5c451]'
@@ -204,6 +202,12 @@ export const TopHud: React.FC = () => {
                       : 'text-[#efe6ff]'
               }`}
             />
+            {isMusicPlaying && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#67e8f9] shadow-[0_0_5px_#67e8f9]"
+              />
+            )}
           </button>
 
           <button
@@ -229,35 +233,6 @@ export const TopHud: React.FC = () => {
                         ? 'text-[#d1faee]'
                         : 'text-[#efe6ff]'
                   : 'text-[#9d88bd]'
-              }`}
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playUiTick(sfx);
-              toggleDayNight();
-            }}
-            aria-label={
-              resolvedTheme === 'night'
-                ? 'Переключить на дневную атмосферу'
-                : 'Переключить на ночную атмосферу'
-            }
-            className="ps1-btn flex h-[34px] w-[31px] items-center justify-center"
-          >
-            <PixelIcon
-              name={resolvedTheme === 'night' ? 'sun' : 'moon'}
-              className={`h-3.5 w-3.5 ${
-                resolvedTheme === 'night'
-                  ? 'text-[#fde047]'
-                  : isNewYear
-                    ? 'text-[#f5c451]'
-                    : isValentine
-                      ? 'text-[#ff9ad5]'
-                      : isMarch8
-                        ? 'text-[#66f2ce]'
-                        : 'text-[#d8b4fe]'
               }`}
             />
           </button>

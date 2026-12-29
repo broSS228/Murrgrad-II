@@ -7,6 +7,7 @@ import {
 import {DAILY_LETTER_REWARD_COINS} from '../data/dailyLetters';
 import type {CaseId} from '../data/stage2Content';
 import {
+  appendUniqueId,
   applyXpGain,
   caseIdToType,
   clampStat,
@@ -243,7 +244,10 @@ export function applyReadDailyLetter(
         friendshipLevel: xpRes.friendshipLevel,
         xp: xpRes.xp,
       },
-      readDailyLetterDates: [dateKey, ...state.readDailyLetterDates],
+      readDailyLetterDates: [
+        dateKey,
+        ...state.readDailyLetterDates.filter((d) => d !== dateKey),
+      ],
       lastUpdatedAt: nowMs,
     },
     wasFirstRead: true,
@@ -290,7 +294,11 @@ export function applyClaimHolidayGift(
     };
   }
 
-  if (state.claimedHolidayIds.includes(event.claimKey)) {
+  const holidayGiftId = `holiday_${event.claimKey}`;
+  if (
+    state.claimedHolidayIds.includes(event.claimKey) ||
+    (Array.isArray(state.claimedGiftIds) && state.claimedGiftIds.includes(holidayGiftId))
+  ) {
     return {
       ok: false,
       alreadyClaimed: true,
@@ -334,7 +342,11 @@ export function applyClaimHolidayGift(
         friendshipLevel: xpRes.friendshipLevel,
         xp: xpRes.xp,
       },
-      claimedHolidayIds: [event.claimKey, ...state.claimedHolidayIds],
+      claimedHolidayIds: [
+        event.claimKey,
+        ...state.claimedHolidayIds.filter((k) => k !== event.claimKey),
+      ],
+      claimedGiftIds: appendUniqueId(state.claimedGiftIds, holidayGiftId),
       holidayBadges: nextBadges,
       lastUpdatedAt: nowMs,
     },
@@ -396,7 +408,7 @@ export function applyClaimAchievement(
       friendshipLevel: xpRes.friendshipLevel,
       xp: xpRes.xp,
     },
-    claimedAchievementIds: [...state.claimedAchievementIds, achievementId],
+    claimedAchievementIds: appendUniqueId(state.claimedAchievementIds, achievementId),
     lastUpdatedAt: nowMs,
   };
 
@@ -440,6 +452,7 @@ export function debugResetHolidayClaims(state: GameState): GameState {
   return {
     ...state,
     claimedHolidayIds: [],
+    claimedGiftIds: (state.claimedGiftIds ?? []).filter((id) => !id.startsWith('holiday_')),
     holidayBadges: [],
   };
 }

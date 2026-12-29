@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {Suspense, lazy, useCallback, useEffect, useState} from 'react';
 import {ArrowLeft, BatteryLow, Gamepad2, Zap} from 'lucide-react';
 import {PS2_STATIC_ASSETS} from '../../config/assets';
 import {
@@ -9,12 +9,33 @@ import {
 } from '../../game/stage2Logic';
 import {useGameStore} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
-import {NeonArkanoidGame, type ArcadeLiveHud} from '../games/NeonArkanoidGame';
-import {NeonRiderGame} from '../games/NeonRiderGame';
-import {SUIKA_TIERS, SuikaFoodGame} from '../games/SuikaFoodGame';
+import type {ArcadeLiveHud} from '../games/NeonArkanoidGame';
 import {March8TulipSpot} from '../March8TulipSpot';
 import {MurrCoinIcon} from '../MurrCoinIcon';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
+
+const NeonArkanoidGame = lazy(() =>
+  import('../games/NeonArkanoidGame').then((m) => ({default: m.NeonArkanoidGame})),
+);
+const NeonRiderGame = lazy(() =>
+  import('../games/NeonRiderGame').then((m) => ({default: m.NeonRiderGame})),
+);
+const SuikaFoodGame = lazy(() =>
+  import('../games/SuikaFoodGame').then((m) => ({default: m.SuikaFoodGame})),
+);
+
+const SUIKA_TIER_SHORT_NAMES = [
+  'Чупа',
+  'Haribo',
+  'Pocky',
+  "Lay's",
+  'Milka',
+  'Фри',
+  'Сыр',
+  'Энерг.',
+  'Бургер',
+  'Пельмени',
+] as const;
 
 interface GamesSheetProps {
   isOpen: boolean;
@@ -119,9 +140,9 @@ export const GamesSheet: React.FC<GamesSheetProps> = ({isOpen, onClose, isShakin
     energy < minEnergyCost || (energyWarning !== null && energy < maxEnergyCost);
 
   const isPlayingGame = activeGame !== 'menu';
-  const bestSuikaTierDef =
+  const bestSuikaTierShortName =
     state.gameStats.suikaMaxTier >= 0
-      ? SUIKA_TIERS[Math.min(9, state.gameStats.suikaMaxTier)]
+      ? SUIKA_TIER_SHORT_NAMES[Math.min(9, state.gameStats.suikaMaxTier)]
       : null;
 
   return (
@@ -359,10 +380,10 @@ export const GamesSheet: React.FC<GamesSheetProps> = ({isOpen, onClose, isShakin
               <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/10 pt-2">
                 <div className="font-pixel-body text-[11.5px] font-bold text-[#e9d5ff] tabular-nums">
                   Рекорд: <span className="text-[#fde047]">{state.gameStats.bestSuikaScore}</span>
-                  {bestSuikaTierDef && (
+                  {bestSuikaTierShortName && (
                     <>
                       {' '}
-                      · <span className="text-[#f0abfc]">{bestSuikaTierDef.shortName}</span>
+                      · <span className="text-[#f0abfc]">{bestSuikaTierShortName}</span>
                     </>
                   )}
                 </div>
@@ -391,29 +412,37 @@ export const GamesSheet: React.FC<GamesSheetProps> = ({isOpen, onClose, isShakin
           />
         )}
 
-        {activeGame === 'neon_rider' && (
-          <NeonRiderGame
-            onBackToMenu={handleBackToMenu}
-            onPlayAgain={() => launchGame('neon_rider')}
-            onHudChange={handleHudChange}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="ps1-lcd flex flex-1 items-center justify-center font-pixel text-[9px] text-[#e9d5ff]">
+              ЗАГРУЗКА КАРТРИДЖА...
+            </div>
+          }
+        >
+          {activeGame === 'neon_rider' && (
+            <NeonRiderGame
+              onBackToMenu={handleBackToMenu}
+              onPlayAgain={() => launchGame('neon_rider')}
+              onHudChange={handleHudChange}
+            />
+          )}
 
-        {activeGame === 'neon_arkanoid' && (
-          <NeonArkanoidGame
-            onBackToMenu={handleBackToMenu}
-            onPlayAgain={() => launchGame('neon_arkanoid')}
-            onHudChange={handleHudChange}
-          />
-        )}
+          {activeGame === 'neon_arkanoid' && (
+            <NeonArkanoidGame
+              onBackToMenu={handleBackToMenu}
+              onPlayAgain={() => launchGame('neon_arkanoid')}
+              onHudChange={handleHudChange}
+            />
+          )}
 
-        {activeGame === 'suika_food' && (
-          <SuikaFoodGame
-            onBackToMenu={handleBackToMenu}
-            onPlayAgain={() => launchGame('suika_food')}
-            onHudChange={handleHudChange}
-          />
-        )}
+          {activeGame === 'suika_food' && (
+            <SuikaFoodGame
+              onBackToMenu={handleBackToMenu}
+              onPlayAgain={() => launchGame('suika_food')}
+              onHudChange={handleHudChange}
+            />
+          )}
+        </Suspense>
       </div>
     </div>
   );

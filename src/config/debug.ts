@@ -9,6 +9,7 @@ export const DEBUG_TAP_WINDOW_MS = 4000;
 export const DEBUG_KEYBOARD_SECRET = 'devmode';
 export const DEBUG_DATE_STORAGE_KEY = 'murrgrad_debug_date_v1';
 export const DEBUG_EVENT_THEME_STORAGE_KEY = 'murrgrad_debug_event_theme_v1';
+export const PROTOCOL_P1_CODE = '133722';
 
 export interface DebugDatePreset {
   id: string;
@@ -128,6 +129,10 @@ export function getGameDate(realNow: Date = new Date()): Date {
 
 export function isValidDebugKey(candidate: string): boolean {
   return candidate === DEBUG_ACCESS_KEY;
+}
+
+export function isValidProtocolP1Code(candidate: string): boolean {
+  return candidate.trim() === PROTOCOL_P1_CODE;
 }
 
 /**

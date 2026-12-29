@@ -305,9 +305,9 @@ test('hydrateGameState recovers cleanly from corrupted NaN coins, bad dates, and
   assert.equal(hydrated.coupons[0].rarity, 'rare');
   assert.equal(hydrated.coupons[0].used, true);
 
-  // Verify new PS1 PNG room backdrops are statically wired
-  assert.match(PS2_STATIC_ASSETS.roomMarina, /room-marina-ps1\.png/);
-  assert.match(PS2_STATIC_ASSETS.roomBoy, /room-boy-ps1\.png/);
+  // Verify PS1 WebP room backdrops are statically wired
+  assert.match(PS2_STATIC_ASSETS.roomMarina, /room-marina-ps1\.webp/);
+  assert.match(PS2_STATIC_ASSETS.roomBoy, /room-boy-ps1\.webp/);
 });
 
 test('hydrateGameState migrates legacy outfit/glasses IDs, prunes removed SVG items, and resets old calibrationVersion', () => {

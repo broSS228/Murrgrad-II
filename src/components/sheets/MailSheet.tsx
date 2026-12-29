@@ -139,8 +139,11 @@ export const MailSheet: React.FC<MailSheetProps> = ({isOpen, onClose}) => {
     claimActiveHolidayGift();
   };
 
+  const uniqueHolidayIds = Array.from(new Set(state.claimedHolidayIds));
+  const uniqueDailyDates = Array.from(new Set(state.readDailyLetterDates));
+
   const archiveEntries = [
-    ...state.claimedHolidayIds.map((claimKey) => {
+    ...uniqueHolidayIds.map((claimKey) => {
       const ev = resolveHolidayFromClaimKey(claimKey);
       return {
         key: `holiday_${claimKey}`,
@@ -151,7 +154,7 @@ export const MailSheet: React.FC<MailSheetProps> = ({isOpen, onClose}) => {
         isHoliday: true,
       };
     }),
-    ...state.readDailyLetterDates.map((dKey) => {
+    ...uniqueDailyDates.map((dKey) => {
       const daily = getDailyLetterForDateKey(dKey);
       return {
         key: `daily_${dKey}`,
@@ -888,6 +891,7 @@ export const MailSheet: React.FC<MailSheetProps> = ({isOpen, onClose}) => {
               </div>
 
               {filtered.map(({definition, current, target, unlocked, claimed}) => {
+                const isHiddenSecret = Boolean(definition.secret && !unlocked);
                 const pct = Math.min(100, Math.round((current / Math.max(1, target)) * 100));
                 const tierMeta = TIER_META[definition.tier];
                 const slotClass = claimed
@@ -899,6 +903,7 @@ export const MailSheet: React.FC<MailSheetProps> = ({isOpen, onClose}) => {
                   <div
                     key={definition.id}
                     data-testid={`trophy-slot-${definition.id}`}
+                    data-secret-hidden={isHiddenSecret ? 'true' : 'false'}
                     className={`ps1-slot ${slotClass} p-3 [content-visibility:auto] [contain-intrinsic-size:auto_124px]`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -908,34 +913,42 @@ export const MailSheet: React.FC<MailSheetProps> = ({isOpen, onClose}) => {
                             unlocked ? '' : 'opacity-65 grayscale'
                           }`}
                         >
-                          <span aria-hidden="true">{definition.emoji}</span>
+                          <span aria-hidden="true">{isHiddenSecret ? '❓' : definition.emoji}</span>
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`rounded-[2px] border px-1.5 py-0.5 font-pixel text-[7px] leading-none uppercase ${tierMeta.badgeClass}`}
                             >
-                              {tierMeta.label}
+                              {isHiddenSecret ? 'СЕКРЕТ' : tierMeta.label}
                             </span>
-                            {definition.freeCaseReward && (
+                            {!isHiddenSecret && definition.freeCaseReward && (
                               <span className="rounded-[2px] border border-[#f0abfc]/70 bg-[#2c0d3d] px-1.5 py-0.5 font-pixel-body text-[10px] leading-none font-bold text-[#f5d0fe]">
                                 🎁 {definition.freeCaseReward.label}
                               </span>
                             )}
                           </div>
                           <h3 className="mt-1 font-pixel-body text-[13.5px] leading-snug font-bold text-white">
-                            {definition.title}
+                            {isHiddenSecret ? '???' : definition.title}
                           </h3>
                           <p className="mt-0.5 font-pixel-body text-[12px] leading-snug text-[#cbb8eb]">
-                            {definition.description}
+                            {isHiddenSecret
+                              ? 'Секретный трофей · Спрятан где-то в Муррграде'
+                              : definition.description}
                           </p>
                         </div>
                       </div>
 
                       <div className="shrink-0 text-right">
                         <span className="ps1-lcd inline-flex items-center gap-1 border-[#fbbf24]/50 px-2 py-1 font-pixel text-[9.5px] leading-none text-[#fde047] tabular-nums">
-                          +{definition.coinReward}
-                          <MurrCoinIcon className="h-3 w-3" />
+                          {isHiddenSecret ? (
+                            <span>???</span>
+                          ) : (
+                            <>
+                              +{definition.coinReward}
+                              <MurrCoinIcon className="h-3 w-3" />
+                            </>
+                          )}
                         </span>
                       </div>
                     </div>

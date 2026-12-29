@@ -32,7 +32,7 @@ test('fresh save starts with 0 cases and shows the 3 starter New Year gift boxes
   assert.deepEqual(initial.economy.freeCases, {common_case: 0, legendary_case: 0});
   assert.deepEqual(initial.nyGiftBoxesClaimed, {red: false, purple: false, gold: false});
   assert.equal(getRemainingNyGiftCount(initial.nyGiftBoxesClaimed), 3);
-  assert.equal(shouldShowNyGiftsButton(initial, 'default'), true);
+  assert.equal(shouldShowNyGiftsButton(initial, 'default'), false);
   assert.equal(shouldShowNyGiftsButton(initial, 'newyear'), true);
 });
 
@@ -90,10 +90,11 @@ test('unboxing all 3 gift boxes awards outfit/greeting, +5 common cases, +2 lege
   assert.equal(shouldShowNyGiftsButton(state, 'newyear'), false);
   assert.equal(shouldShowNyGiftsButton(state, 'default'), false);
 
-  // Debug reset restores all 3 boxes and re-shows button
+  // Debug reset restores all 3 boxes and re-shows button during newyear theme
   const reset = debugResetNyGiftBoxes(state, 1_700_000_004_000);
-  assert.equal(getRemainingNyGiftCount(reset.nyGiftBoxesClaimed), 3);
-  assert.equal(shouldShowNyGiftsButton(reset, 'default'), true);
+  assert.equal(getRemainingNyGiftCount(reset.nyGiftBoxesClaimed, reset.claimedGiftIds), 3);
+  assert.equal(shouldShowNyGiftsButton(reset, 'default'), false);
+  assert.equal(shouldShowNyGiftsButton(reset, 'newyear'), true);
 });
 
 test('red box fallback awards xmas_sweater if xmas_pajama owned, and +100 coins if both owned', () => {

@@ -295,14 +295,6 @@ export const PLAYLIST_TRACKS: MusicTrack[] = [
     durationSec: 196,
     vinylColor: '#fb7185',
   },
-  {
-    id: 'track6',
-    artist: 'Тина Кароль',
-    title: 'Ноченька',
-    src: ASSETS.audio.tracks.track6,
-    durationSec: 210,
-    vinylColor: '#c084fc',
-  },
 ];
 
 export const MARINA_COMPLIMENTS: string[] = [

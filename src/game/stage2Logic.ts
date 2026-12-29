@@ -1,8 +1,11 @@
 import {
   CASES,
+  COUPON_TEMPLATES,
   RARITY_ORDER,
+  toCouponLoot,
   type CaseDefinition,
   type CaseLootEntry,
+  type PersonalCouponKey,
   type Rarity,
   type WardrobeSlot,
 } from '../data/stage2Content';
@@ -27,6 +30,101 @@ export const MINIGAME_ENERGY_COST = NEON_RIDER_ENERGY_COST;
 export const DUPLICATE_REFUND_RATIO = 0.35;
 export const ROULETTE_CARD_COUNT = 45;
 export const ROULETTE_WIN_INDEX = 36;
+export const COUPON_COOLDOWN_DAYS = 30;
+export const COUPON_COOLDOWN_MS = COUPON_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+
+export const PERSONAL_COUPON_BASE_CHANCES: Readonly<Record<PersonalCouponKey, number>> = {
+  dodo: 0.0003, // 0.03%
+  marmalade: 0.0012, // 0.12%
+  massage: 0.01, // 1%
+};
+
+export function getCouponKeyFromId(itemId: string): PersonalCouponKey | null {
+  if (itemId === 'coupon_dodo_pizza') return 'dodo';
+  if (itemId === 'coupon_marmalade') return 'marmalade';
+  if (itemId === 'coupon_massage') return 'massage';
+  const match = COUPON_TEMPLATES.find((c) => c.id === itemId);
+  return match?.couponKey ?? null;
+}
+
+export function isCouponOnCooldown(
+  lastDropAt: number | null | undefined,
+  nowMs: number,
+): boolean {
+  if (typeof lastDropAt !== 'number' || !Number.isFinite(lastDropAt)) return false;
+  const elapsed = nowMs - lastDropAt;
+  return elapsed >= 0 && elapsed < COUPON_COOLDOWN_MS;
+}
+
+/**
+ * Внутренний (скрытый от UI) эффективный шанс выпадения каждого личного купона:
+ * - Додо Пицца: ×5 (0.15%) пока не выпадет 1 раз, затем 0.03%
+ * - Мармеладки: 0.12% (а на 1-м Легендарном кейсе — 100% гарант)
+ * - Массаж: ×5 (5%) пока не выпадет 1 раз, затем 1%
+ */
+export function getEffectiveCouponChance(
+  key: PersonalCouponKey,
+  state: Pick<GameState, 'dodoWonOnce' | 'massageWonOnce'>,
+): number {
+  if (key === 'dodo') {
+    return state.dodoWonOnce ? PERSONAL_COUPON_BASE_CHANCES.dodo : PERSONAL_COUPON_BASE_CHANCES.dodo * 5;
+  }
+  if (key === 'massage') {
+    return state.massageWonOnce
+      ? PERSONAL_COUPON_BASE_CHANCES.massage
+      : PERSONAL_COUPON_BASE_CHANCES.massage * 5;
+  }
+  return PERSONAL_COUPON_BASE_CHANCES.marmalade;
+}
+
+/**
+ * Ролл Легендарного кейса с учётом 3 личных купонов, индивидуального КД 30 дней и скрытых механик.
+ * Для Обычного кейса всегда вызывает стандартный `rollCaseLoot`.
+ */
+export function rollLegendaryCaseWithCoupons(
+  caseDef: CaseDefinition,
+  state: Pick<
+    GameState,
+    'couponLastDropAt' | 'firstLegendaryCouponDone' | 'dodoWonOnce' | 'massageWonOnce'
+  >,
+  nowMs: number = Date.now(),
+  couponRand: number = Math.random(),
+  rarityRand: number = Math.random(),
+  itemRand: number = Math.random(),
+): CaseLootEntry {
+  if (caseDef.id !== 'legendary_case') {
+    return rollCaseLoot(caseDef, rarityRand, itemRand);
+  }
+
+  // 1-й Легендарный кейс: 100% гарант «Мармеладки» (запускает КД 30 дней только на мармеладки)
+  if (!state.firstLegendaryCouponDone) {
+    const marmalade = COUPON_TEMPLATES.find((c) => c.couponKey === 'marmalade');
+    if (marmalade) {
+      return toCouponLoot(marmalade);
+    }
+  }
+
+  const clampedCouponRand = Math.max(0, Math.min(0.9999999, Number.isFinite(couponRand) ? couponRand : 0.999));
+  let threshold = 0;
+  const order: PersonalCouponKey[] = ['dodo', 'marmalade', 'massage'];
+
+  for (const key of order) {
+    const lastDropAt = state.couponLastDropAt?.[key] ?? null;
+    if (isCouponOnCooldown(lastDropAt, nowMs)) {
+      continue;
+    }
+    const chance = getEffectiveCouponChance(key, state);
+    threshold += chance;
+    if (clampedCouponRand < threshold) {
+      const tpl = COUPON_TEMPLATES.find((c) => c.couponKey === key);
+      if (tpl) {
+        return toCouponLoot(tpl);
+      }
+    }
+  }
+
+  return rollCaseLoot(caseDef, rarityRand, itemRand);
+}
 
 export type ArcadeGameId = 'neon_rider' | 'neon_arkanoid' | 'suika_food';
 
@@ -323,6 +421,9 @@ export function getCaseRarityOdds(caseDef: CaseDefinition): Record<Rarity, numbe
     epic: 0,
     legendary: 0,
     mythic: 0,
+    event_newyear: 0,
+    event_valentine: 0,
+    event_march8: 0,
   };
   let totalWeight = 0;
   for (const r of RARITY_ORDER) {
@@ -597,6 +698,23 @@ export function applyCaseOpen(
   const xpGain = wonLoot.rarity === 'mythic' ? 40 : wonLoot.rarity === 'legendary' ? 22 : 12;
   const xpRes = applyXpGain(state.progression.friendshipLevel, state.progression.xp, xpGain);
 
+  const prevCouponDrops = state.couponLastDropAt ?? {
+    dodo: null,
+    marmalade: null,
+    massage: null,
+  };
+  const wonCouponKey = wonLoot.kind === 'coupon' ? getCouponKeyFromId(wonLoot.id) : null;
+  const nextCouponLastDropAt = wonCouponKey
+    ? {
+        ...prevCouponDrops,
+        [wonCouponKey]: nowMs,
+      }
+    : prevCouponDrops;
+  const nextFirstLegendaryCouponDone =
+    state.firstLegendaryCouponDone || caseDef.id === 'legendary_case';
+  const nextDodoWonOnce = state.dodoWonOnce || wonCouponKey === 'dodo';
+  const nextMassageWonOnce = state.massageWonOnce || wonCouponKey === 'massage';
+
   const rawNextState: GameState = {
     ...state,
     stats: {
@@ -616,6 +734,10 @@ export function applyCaseOpen(
     },
     ownedItems: nextOwnedItems,
     coupons: nextCoupons,
+    couponLastDropAt: nextCouponLastDropAt,
+    firstLegendaryCouponDone: nextFirstLegendaryCouponDone,
+    dodoWonOnce: nextDodoWonOnce,
+    massageWonOnce: nextMassageWonOnce,
     gameStats: {
       ...state.gameStats,
       totalCasesOpened: state.gameStats.totalCasesOpened + 1,

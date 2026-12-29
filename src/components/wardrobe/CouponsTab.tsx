@@ -17,6 +17,9 @@ const RARITY_SLOT_CLASS: Record<Rarity, string> = {
   epic: 'ps1-rarity-epic',
   legendary: 'ps1-rarity-legendary',
   mythic: 'ps1-rarity-mythic',
+  event_newyear: 'ps1-rarity-event-newyear',
+  event_valentine: 'ps1-rarity-event-valentine',
+  event_march8: 'ps1-rarity-event-march8',
 };
 
 const RARITY_TEXT_CLASS: Record<Rarity, string> = {
@@ -26,6 +29,9 @@ const RARITY_TEXT_CLASS: Record<Rarity, string> = {
   epic: 'text-[#e879f9]',
   legendary: 'text-[#fde047]',
   mythic: 'text-[#fb7185]',
+  event_newyear: 'text-[#fde68a]',
+  event_valentine: 'text-[#ff9ad5]',
+  event_march8: 'text-[#66f2ce]',
 };
 
 function formatRussianDate(iso: string): string {
@@ -84,11 +90,28 @@ export const CouponsTab: React.FC<CouponsTabProps> = ({onGoToCases}) => {
           <Ps1Screws inset="tight" />
           🎟️
         </div>
-        <h3 className="font-pixel text-[11px] text-white uppercase">ТВОИ РЕАЛЬНЫЕ КУПОНЫ</h3>
-        <p className="mt-2 max-w-[280px] font-pixel-body text-[13px] leading-relaxed text-[#cbb8eb]">
-          Пока пусто! Выбивай тёплые и легендарные романтичные купоны от Кошкомальчика в
-          «Легендарном кейсе».
+        <h3 className="font-pixel text-[11px] text-white uppercase">ТВОИ ЛИЧНЫЕ КУПОНЫ</h3>
+        <p className="mt-2 max-w-[290px] font-pixel-body text-[12.5px] leading-relaxed text-[#cbb8eb]">
+          Пока пусто! Личные купоны от Кошкомальчика выпадают в «Легендарном кейсе»:
         </p>
+        <div
+          data-testid="coupons-base-odds-list"
+          className="ps1-lcd mt-3 w-full max-w-[300px] space-y-1.5 border-[#a855f7]/40 p-2.5 text-left"
+        >
+          {COUPON_TEMPLATES.map((tpl) => (
+            <div
+              key={tpl.id}
+              className="flex items-center justify-between gap-2 font-pixel-body text-[12px] font-bold"
+            >
+              <span className="text-[#faf5ff]">
+                {tpl.emoji} {tpl.title}
+              </span>
+              <span className={`tabular-nums ${RARITY_TEXT_CLASS[tpl.rarity]}`}>
+                {tpl.baseChancePercent}%
+              </span>
+            </div>
+          ))}
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -107,6 +130,16 @@ export const CouponsTab: React.FC<CouponsTabProps> = ({onGoToCases}) => {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        data-testid="coupons-base-odds-bar"
+        className="ps1-lcd mb-2 flex shrink-0 items-center justify-between gap-1 border-[#a855f7]/40 px-2.5 py-1.5 font-pixel-body text-[10px] font-bold whitespace-nowrap text-[#fde68a] tabular-nums"
+      >
+        {COUPON_TEMPLATES.map((tpl) => (
+          <span key={tpl.id}>
+            {tpl.emoji} {tpl.title} {tpl.baseChancePercent}%
+          </span>
+        ))}
+      </div>
       <div className="soft-scroll flex-1 space-y-3 overflow-y-auto px-0.5 pt-0.5 pb-28">
         {sortedCoupons.map((coupon) => {
           const meta = RARITY_META[coupon.rarity];

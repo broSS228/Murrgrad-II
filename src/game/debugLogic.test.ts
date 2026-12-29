@@ -119,12 +119,13 @@ test('debug wardrobe unlock/lock, coupon grant/unstamp, legendary roll, and fact
   assert.equal(unstamped.coupons[0].used, false);
   assert.equal(unstamped.coupons[0].usedAt, undefined);
 
-  // Forced legendary & mythic rolls
+  // Forced legendary & mythic rolls (both cases now include legendary & mythic drops)
   const legendaryCase = CASES.find((c) => c.id === 'legendary_case')!;
   const commonCase = CASES.find((c) => c.id === 'common_case')!;
   assert.equal(rollDebugLegendaryLoot(legendaryCase, 0.2).rarity, 'legendary');
-  assert.equal(rollDebugLegendaryLoot(commonCase, 0.2).rarity, 'epic');
+  assert.equal(rollDebugLegendaryLoot(commonCase, 0.2).rarity, 'legendary');
   assert.equal(rollDebugMythicLoot(legendaryCase, 0.2).rarity, 'mythic');
+  assert.equal(rollDebugMythicLoot(commonCase, 0.2).rarity, 'mythic');
 
   // Grant free case tokens (fresh save starts with 0 legendary -> +2 = 2) and clear case stock
   const withFree = debugGrantFreeCase(unstamped, 'legendary_case', 2);
@@ -168,8 +169,8 @@ test('debug wardrobe unlock/lock, coupon grant/unstamp, legendary roll, and fact
   assert.deepEqual(resetAll.layerCalibration.top, {x: 0, y: 0, scale: 1});
 });
 
-test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 2 event head accessories (32 total) are in Wardrobe and Debug Unlock', () => {
-  const requiredIds = [
+test('all 49 wardrobe items (45 case-droppable + 4 holiday event exclusives) are in Wardrobe and Debug Unlock', () => {
+  const caseDroppableIds = [
     'thrasher_racing',
     'black_zip_hoodie',
     'biker_jacket',
@@ -181,16 +182,30 @@ test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 2 event head accessor
     'grey_longsleeve',
     'adidas_track',
     'yellow_vans_set',
-    'xmas_sweater',
-    'xmas_pajama',
     'red_adidas',
     'graduation_dress',
+    'outfit_grunge_stripe',
+    'outfit_cow_cardigan',
+    'outfit_frog_hoodie',
+    'outfit_zip_star',
+    'outfit_varsity_star',
+    'outfit_plaid_pajama',
+    'outfit_acab_tee',
+    'outfit_jersey_99',
+    'outfit_puffer_violet',
+    'outfit_zemfira_hoodie',
+    'outfit_cream_red_stripe',
+    'outfit_idontsmoke_sweater',
+    'outfit_biker_heart',
     'spike_choker',
     'heart_choker',
     'chain_layered_cross',
     'pendant_bee',
     'pendant_cord_stone',
     'cross_earrings',
+    'acc_earrings_cross',
+    'acc_earrings_hearts',
+    'acc_earrings_stars',
     'y2k_glasses',
     'glasses_pink_y2k',
     'glasses_round_red',
@@ -200,33 +215,38 @@ test('all 27 real PS1/PS2 PNG items + 3 wearable mythics + 2 event head accessor
     'mythic_ps1_halo',
     'mythic_prism_aura',
     'mythic_cyber_crown',
+    'mythic_holo_crystal',
+  ];
+  const eventExclusiveIds = [
+    'xmas_sweater',
+    'xmas_pajama',
+    'valentine_heart_headband',
+    'march8_flower_crown',
   ];
   const removedSvgIds = ['thrasher_hoodie', 'garnet_ring', 'cat_crown', 'marina_item_1', 'marina_item_2', 'marina_item_3'];
 
-  assert.equal(WARDROBE_ITEMS.length, 32);
+  assert.equal(WARDROBE_ITEMS.length, 49);
 
   const base = createInitialGameState(new Date('2026-06-15T14:00:00'));
   const unlocked = debugUnlockAllWardrobe(base);
   const allCaseLootIds = new Set(CASES.flatMap((c) => c.loot.map((p) => p.id)));
 
-  for (const id of requiredIds) {
+  for (const id of caseDroppableIds) {
     assert.ok(WARDROBE_ITEMS.some((w) => w.id === id), `WARDROBE_ITEMS missing ${id}`);
     assert.ok(unlocked.ownedItems.includes(id), `debugUnlockAllWardrobe missing ${id}`);
     assert.ok(allCaseLootIds.has(id), `Cases missing ${id}`);
+  }
+  for (const id of eventExclusiveIds) {
+    assert.ok(WARDROBE_ITEMS.some((w) => w.id === id), `WARDROBE_ITEMS missing event item ${id}`);
+    assert.ok(unlocked.ownedItems.includes(id), `debugUnlockAllWardrobe missing event item ${id}`);
+    assert.equal(allCaseLootIds.has(id), false, `Holiday event item must NOT be in cases: ${id}`);
   }
   for (const removedId of removedSvgIds) {
     assert.equal(WARDROBE_ITEMS.some((w) => w.id === removedId), false, `SVG item should be removed: ${removedId}`);
     assert.equal(allCaseLootIds.has(removedId), false, `SVG item should not drop in cases: ${removedId}`);
   }
 
-  assert.equal(WARDROBE_ITEMS.some((w) => w.id === 'valentine_heart_headband'), true);
-  assert.equal(unlocked.ownedItems.includes('valentine_heart_headband'), true);
-  assert.equal(allCaseLootIds.has('valentine_heart_headband'), false);
   assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'valentine_heart_headband')!.slot, 'head');
-
-  assert.equal(WARDROBE_ITEMS.some((w) => w.id === 'march8_flower_crown'), true);
-  assert.equal(unlocked.ownedItems.includes('march8_flower_crown'), true);
-  assert.equal(allCaseLootIds.has('march8_flower_crown'), false);
   assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'march8_flower_crown')!.slot, 'head');
 
   assert.equal(WARDROBE_ITEMS.find((w) => w.id === 'y2k_glasses')!.slot, 'face');

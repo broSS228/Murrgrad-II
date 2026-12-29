@@ -1,64 +1,94 @@
-import blackCapImg from '../assets/images/black-cap.png';
-import catAdidasTrackImg from '../assets/images/cat-adidas-track.png';
-import catBikerImg from '../assets/images/cat-biker.png';
-import catFlannelImg from '../assets/images/cat-flannel.png';
-import catGraduationImg from '../assets/images/cat-graduation.png';
-import catGreyLongsleeveImg from '../assets/images/cat-grey-longsleeve.png';
-import catPinkSweaterImg from '../assets/images/cat-pink-sweater.png';
-import catRedAdidasImg from '../assets/images/cat-red-adidas.png';
-import catRussiaTeeImg from '../assets/images/cat-russia-tee.png';
-import catStripedOutfitImg from '../assets/images/cat-striped-outfit.png';
-import catThrasherImg from '../assets/images/cat-thrasher.png';
-import catXmasPajamaImg from '../assets/images/cat-xmas-pajama.png';
-import catXmasSweaterImg from '../assets/images/cat-xmas-sweater.png';
-import catY2kStreetImg from '../assets/images/cat-y2k-street.png';
-import catYellowVansSetImg from '../assets/images/cat-yellow-vans-set.png';
-import catZipHoodieImg from '../assets/images/cat-zip-hoodie.png';
-import chainLayeredCrossImg from '../assets/images/chain-layered-cross.png';
-import chokerHeartImg from '../assets/images/choker-heart.png';
-import chokerRingImg from '../assets/images/choker-ring.png';
-import earringCrossImg from '../assets/images/earring-cross.png';
-import foodBurgerImg from '../assets/images/food-burger.png';
-import foodCheeseSticksImg from '../assets/images/food-cheese-sticks.png';
-import foodChipsImg from '../assets/images/food-chips.png';
-import foodChupachupsImg from '../assets/images/food-chupachups.png';
-import foodEnergyImg from '../assets/images/food-energy-1.png';
-import foodFriesImg from '../assets/images/food-fries.png';
-import foodHariboImg from '../assets/images/food-haribo-1.png';
-import foodMilkaImg from '../assets/images/food-milka-1.png';
-import foodMojitoImg from '../assets/images/food-mojito.png';
-import foodPelmeniPlainImg from '../assets/images/food-pelmeni-plain.png';
-import foodPelmeniSourcreamImg from '../assets/images/food-pelmeni-sourcream-1.png';
-import foodPockyImg from '../assets/images/food-pocky.png';
-import fridgeBgPs1Img from '../assets/images/fridge-bg-ps1-1.png';
-import giftNyGoldImg from '../assets/images/gift-ny-gold.png';
-import giftNyPurpleImg from '../assets/images/gift-ny-purple.png';
-import giftNyRedImg from '../assets/images/gift-ny-red.png';
-import glassesPinkY2kImg from '../assets/images/glasses-pink-y2k.png';
-import glassesRoundRedImg from '../assets/images/glasses-round-red.png';
-import glassesSquareBlackImg from '../assets/images/glasses-square-black.png';
-import itemTulipPs1Img from '../assets/images/item-tulip-ps1.png';
-import itemValentineBoxImg from '../assets/images/item-valentine-box.png';
-import kittenBlackImg from '../assets/images/kitten-black.png';
-import kittenGingerImg from '../assets/images/kitten-ginger.png';
-import kittenGreyImg from '../assets/images/kitten-grey.png';
-import kittenSiameseImg from '../assets/images/kitten-siamese.png';
-import kittenSleepImg from '../assets/images/kitten-sleep.png';
-import kittenWhiteImg from '../assets/images/kitten-white.png';
-import pendantBeeImg from '../assets/images/pendant-bee.png';
-import pendantCordStoneImg from '../assets/images/pendant-cord-stone.png';
-import roomBoyMarch8Img from '../assets/images/room-boy-march8.jpg';
-import roomBoyNewYearImg from '../assets/images/room-boy-newyear.jpg';
-import roomBoyImg from '../assets/images/room-boy-ps1.png';
-import roomBoyValentineImg from '../assets/images/room-boy-valentine.jpg';
-import roomMarinaMarch8Img from '../assets/images/room-marina-march8.jpg';
-import roomMarinaNewYearImg from '../assets/images/room-marina-newyear.jpg';
-import roomMarinaImg from '../assets/images/room-marina-ps1.png';
-import roomMarinaValentineImg from '../assets/images/room-marina-valentine.jpg';
-import thrasherRacingBackImg from '../assets/images/thrasher-racing-back.png';
-import wardrobeStagePs1Img from '../assets/images/wardrobe-stage-ps1.png';
-import winterBeanieImg from '../assets/images/winter-beanie.png';
-import y2kGlassesImg from '../assets/images/y2k-glasses.png';
+import accCrown1999Img from '../assets/images/acc-crown-1999.webp';
+import accEarringsCrossImg from '../assets/images/acc-earrings-cross.webp';
+import accEarringsHeartsImg from '../assets/images/acc-earrings-hearts.webp';
+import accEarringsStarsImg from '../assets/images/acc-earrings-stars.webp';
+import accFlowerCrownImg from '../assets/images/acc-flower-crown.webp';
+import accHaloPs1Img from '../assets/images/acc-halo-ps1.webp';
+import accHeartHeadbandImg from '../assets/images/acc-heart-headband.webp';
+import accHoloCrystalImg from '../assets/images/acc-holo-crystal.webp';
+import accNeonAura99Img from '../assets/images/acc-neon-aura-99.webp';
+import blackCapImg from '../assets/images/black-cap.webp';
+import catAdidasTrackImg from '../assets/images/cat-adidas-track.webp';
+import catBikerImg from '../assets/images/cat-biker.webp';
+import catFlannelImg from '../assets/images/cat-flannel.webp';
+import catGraduationImg from '../assets/images/cat-graduation.webp';
+import catGreyLongsleeveImg from '../assets/images/cat-grey-longsleeve.webp';
+import catPinkSweaterImg from '../assets/images/cat-pink-sweater.webp';
+import catRedAdidasImg from '../assets/images/cat-red-adidas.webp';
+import catRussiaTeeImg from '../assets/images/cat-russia-tee.webp';
+import catStripedOutfitImg from '../assets/images/cat-striped-outfit.webp';
+import catThrasherImg from '../assets/images/cat-thrasher.webp';
+import catTurn45Img from '../assets/images/cat-turn-45.webp';
+import catTurn90Img from '../assets/images/cat-turn-90.webp';
+import catTurn135Img from '../assets/images/cat-turn-135.webp';
+import catTurn180Img from '../assets/images/cat-turn-180.webp';
+import catXmasPajamaImg from '../assets/images/cat-xmas-pajama.webp';
+import catXmasSweaterImg from '../assets/images/cat-xmas-sweater.webp';
+import catY2kStreetImg from '../assets/images/cat-y2k-street.webp';
+import catYellowVansSetImg from '../assets/images/cat-yellow-vans-set.webp';
+import catZipHoodieImg from '../assets/images/cat-zip-hoodie.webp';
+import chainLayeredCrossImg from '../assets/images/chain-layered-cross.webp';
+import chokerHeartImg from '../assets/images/choker-heart.webp';
+import chokerRingImg from '../assets/images/choker-ring.webp';
+import decorTeddyBearImg from '../assets/images/decor-teddy-bear.webp';
+import earringCrossImg from '../assets/images/earring-cross.webp';
+import foodBurgerImg from '../assets/images/food-burger.webp';
+import foodCheeseSticksImg from '../assets/images/food-cheese-sticks.webp';
+import foodChipsImg from '../assets/images/food-chips.webp';
+import foodChupachupsImg from '../assets/images/food-chupachups.webp';
+import foodEnergyImg from '../assets/images/food-energy-1.webp';
+import foodFriesImg from '../assets/images/food-fries.webp';
+import foodHariboImg from '../assets/images/food-haribo-1.webp';
+import foodMilkaImg from '../assets/images/food-milka-1.webp';
+import foodMojitoImg from '../assets/images/food-mojito.webp';
+import foodPelmeniPlainImg from '../assets/images/food-pelmeni-plain.webp';
+import foodPelmeniSourcreamImg from '../assets/images/food-pelmeni-sourcream-1.webp';
+import foodPockyImg from '../assets/images/food-pocky.webp';
+import fridgeBgPs1Img from '../assets/images/fridge-bg-ps1-1.webp';
+import giftNyGoldImg from '../assets/images/gift-ny-gold.webp';
+import giftNyPurpleImg from '../assets/images/gift-ny-purple.webp';
+import giftNyRedImg from '../assets/images/gift-ny-red.webp';
+import glassesPinkY2kImg from '../assets/images/glasses-pink-y2k.webp';
+import glassesRoundRedImg from '../assets/images/glasses-round-red.webp';
+import glassesSquareBlackImg from '../assets/images/glasses-square-black.webp';
+import itemTulipPs1Img from '../assets/images/item-tulip-ps1.webp';
+import itemValentineBoxImg from '../assets/images/item-valentine-box.webp';
+import kittenBlackImg from '../assets/images/kitten-black.webp';
+import kittenGingerImg from '../assets/images/kitten-ginger.webp';
+import kittenGreyImg from '../assets/images/kitten-grey.webp';
+import kittenSiameseImg from '../assets/images/kitten-siamese.webp';
+import kittenSleepImg from '../assets/images/kitten-sleep.webp';
+import kittenWhiteImg from '../assets/images/kitten-white.webp';
+import outfitAcabTeeImg from '../assets/images/outfit-acab-tee.webp';
+import outfitBikerHeartImg from '../assets/images/outfit-biker-heart.webp';
+import outfitCowCardiganImg from '../assets/images/outfit-cow-cardigan.webp';
+import outfitCreamRedStripeImg from '../assets/images/outfit-cream-red-stripe.webp';
+import outfitFrogHoodieImg from '../assets/images/outfit-frog-hoodie.webp';
+import outfitGrungeStripeImg from '../assets/images/outfit-grunge-stripe.webp';
+import outfitIdontsmokeSweaterImg from '../assets/images/outfit-idontsmoke-sweater.webp';
+import outfitJersey99Img from '../assets/images/outfit-jersey-99.webp';
+import outfitPlaidPajamaImg from '../assets/images/outfit-plaid-pajama.webp';
+import outfitPufferVioletImg from '../assets/images/outfit-puffer-violet.webp';
+import outfitVarsityStarImg from '../assets/images/outfit-varsity-star.webp';
+import outfitZemfiraHoodieImg from '../assets/images/outfit-zemfira-hoodie.webp';
+import outfitZipStarImg from '../assets/images/outfit-zip-star.webp';
+import pendantBeeImg from '../assets/images/pendant-bee.webp';
+import pendantCordStoneImg from '../assets/images/pendant-cord-stone.webp';
+import polaroid1Img from '../assets/images/polaroid-1.webp';
+import polaroid3Img from '../assets/images/polaroid-3.webp';
+import polaroid5mImg from '../assets/images/polaroid-5m.webp';
+import roomBoyMarch8Img from '../assets/images/room-boy-march8.webp';
+import roomBoyNewYearImg from '../assets/images/room-boy-newyear.webp';
+import roomBoyImg from '../assets/images/room-boy-ps1.webp';
+import roomBoyValentineImg from '../assets/images/room-boy-valentine.webp';
+import roomMarinaMarch8Img from '../assets/images/room-marina-march8.webp';
+import roomMarinaNewYearImg from '../assets/images/room-marina-newyear.webp';
+import roomMarinaImg from '../assets/images/room-marina-ps1.webp';
+import roomMarinaValentineImg from '../assets/images/room-marina-valentine.webp';
+import thrasherRacingBackImg from '../assets/images/thrasher-racing-back.webp';
+import wardrobeStagePs1Img from '../assets/images/wardrobe-stage-ps1.webp';
+import winterBeanieImg from '../assets/images/winter-beanie.webp';
+import y2kGlassesImg from '../assets/images/y2k-glasses.webp';
 import type {EquippedItems, LayerCalibrationMap} from '../game/gameLogic';
 import type {EventThemeId} from '../game/newYearEvent';
 
@@ -88,6 +118,10 @@ export const PS2_STATIC_ASSETS = {
   kittenGrey: kittenGreyImg,
   kittenSiamese: kittenSiameseImg,
   kittenSleep: kittenSleepImg,
+  catTurn45: catTurn45Img,
+  catTurn90: catTurn90Img,
+  catTurn135: catTurn135Img,
+  catTurn180: catTurn180Img,
   roomMarina: roomMarinaImg,
   roomBoy: roomBoyImg,
   roomMarinaNewYear: roomMarinaNewYearImg,
@@ -144,6 +178,32 @@ export const PS2_STATIC_ASSETS = {
   foodPocky: foodPockyImg,
   foodChupachups: foodChupachupsImg,
   wardrobeStage: wardrobeStagePs1Img,
+  decorTeddyBear: decorTeddyBearImg,
+  polaroid1: polaroid1Img,
+  polaroid5m: polaroid5mImg,
+  polaroid3: polaroid3Img,
+  outfitGrungeStripe: outfitGrungeStripeImg,
+  outfitCowCardigan: outfitCowCardiganImg,
+  outfitFrogHoodie: outfitFrogHoodieImg,
+  outfitZipStar: outfitZipStarImg,
+  outfitVarsityStar: outfitVarsityStarImg,
+  outfitPlaidPajama: outfitPlaidPajamaImg,
+  outfitAcabTee: outfitAcabTeeImg,
+  outfitJersey99: outfitJersey99Img,
+  outfitPufferViolet: outfitPufferVioletImg,
+  outfitZemfiraHoodie: outfitZemfiraHoodieImg,
+  outfitCreamRedStripe: outfitCreamRedStripeImg,
+  outfitIdontsmokeSweater: outfitIdontsmokeSweaterImg,
+  outfitBikerHeart: outfitBikerHeartImg,
+  accHeartHeadband: accHeartHeadbandImg,
+  accFlowerCrown: accFlowerCrownImg,
+  accHaloPs1: accHaloPs1Img,
+  accCrown1999: accCrown1999Img,
+  accEarringsCross: accEarringsCrossImg,
+  accEarringsHearts: accEarringsHeartsImg,
+  accEarringsStars: accEarringsStarsImg,
+  accNeonAura99: accNeonAura99Img,
+  accHoloCrystal: accHoloCrystalImg,
 } as const;
 
 export interface FittedGarmentConfig {
@@ -280,11 +340,144 @@ export const FITTED_GARMENTS: Record<string, FittedGarmentConfig> = {
     shortSleeves: true,
     coversFeet: false,
   },
+  outfit_grunge_stripe: {
+    id: 'outfit_grunge_stripe',
+    dressedSrc: outfitGrungeStripeImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_cow_cardigan: {
+    id: 'outfit_cow_cardigan',
+    dressedSrc: outfitCowCardiganImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_frog_hoodie: {
+    id: 'outfit_frog_hoodie',
+    dressedSrc: outfitFrogHoodieImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_zip_star: {
+    id: 'outfit_zip_star',
+    dressedSrc: outfitZipStarImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_varsity_star: {
+    id: 'outfit_varsity_star',
+    dressedSrc: outfitVarsityStarImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_plaid_pajama: {
+    id: 'outfit_plaid_pajama',
+    dressedSrc: outfitPlaidPajamaImg,
+    coversLegs: true,
+    shortSleeves: true,
+    coversFeet: false,
+  },
+  outfit_acab_tee: {
+    id: 'outfit_acab_tee',
+    dressedSrc: outfitAcabTeeImg,
+    coversLegs: false,
+    shortSleeves: true,
+    coversFeet: false,
+  },
+  outfit_jersey_99: {
+    id: 'outfit_jersey_99',
+    dressedSrc: outfitJersey99Img,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_puffer_violet: {
+    id: 'outfit_puffer_violet',
+    dressedSrc: outfitPufferVioletImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_zemfira_hoodie: {
+    id: 'outfit_zemfira_hoodie',
+    dressedSrc: outfitZemfiraHoodieImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_cream_red_stripe: {
+    id: 'outfit_cream_red_stripe',
+    dressedSrc: outfitCreamRedStripeImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_idontsmoke_sweater: {
+    id: 'outfit_idontsmoke_sweater',
+    dressedSrc: outfitIdontsmokeSweaterImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
+  outfit_biker_heart: {
+    id: 'outfit_biker_heart',
+    dressedSrc: outfitBikerHeartImg,
+    coversLegs: false,
+    shortSleeves: false,
+    coversFeet: false,
+  },
 };
 
 export function getFittedGarmentConfig(itemId?: string): FittedGarmentConfig | null {
   if (!itemId) return null;
   return FITTED_GARMENTS[itemId] ?? null;
+}
+
+/**
+ * 3D-аксессуары головы на базе полного спрайта котёнка (вырезаются через `extractHeadAccessory`).
+ */
+export const HEAD_EXTRACTED_ACCESSORIES: Record<string, string> = {
+  valentine_heart_headband: accHeartHeadbandImg,
+  march8_flower_crown: accFlowerCrownImg,
+  mythic_ps1_halo: accHaloPs1Img,
+  mythic_cyber_crown: accCrown1999Img,
+};
+
+export function getHeadAccessorySprite(itemId?: string): string | null {
+  if (!itemId) return null;
+  return HEAD_EXTRACTED_ACCESSORIES[itemId] ?? null;
+}
+
+/**
+ * 3D-серёжки на базе полного спрайта котёнка (вырезаются через `extractEarAccessory`).
+ */
+export const EAR_EXTRACTED_ACCESSORIES: Record<string, string> = {
+  acc_earrings_cross: accEarringsCrossImg,
+  acc_earrings_hearts: accEarringsHeartsImg,
+  acc_earrings_stars: accEarringsStarsImg,
+};
+
+export function getEarAccessorySprite(itemId?: string): string | null {
+  if (!itemId) return null;
+  return EAR_EXTRACTED_ACCESSORIES[itemId] ?? null;
+}
+
+/**
+ * Прозрачные 3D-ауры слота `special` (без котика — рендерятся напрямую без `garmentExtractor`).
+ */
+export const AURA_SPRITES: Record<string, string> = {
+  mythic_prism_aura: accNeonAura99Img,
+  mythic_holo_crystal: accHoloCrystalImg,
+};
+
+export function getAuraSprite(itemId?: string): string | null {
+  if (!itemId) return null;
+  return AURA_SPRITES[itemId] ?? null;
 }
 
 const BUNDLED_SRC_SET = new Set<string>(Object.values(PS2_STATIC_ASSETS));
@@ -548,6 +741,12 @@ export const ASSETS = {
   wardrobe: {
     stageBg: wardrobeStagePs1Img,
   },
+  roomDecor: {
+    teddyBear: decorTeddyBearImg,
+    polaroid1: polaroid1Img,
+    polaroid5m: polaroid5mImg,
+    polaroid3: polaroid3Img,
+  },
   food: {
     pelmeni: foodPelmeniPlainImg,
     pelmeni_smetana: foodPelmeniSourcreamImg,
@@ -583,6 +782,28 @@ export const ASSETS = {
     xmas_pajama: catXmasPajamaImg,
     red_adidas: catRedAdidasImg,
     graduation_dress: catGraduationImg,
+    outfit_grunge_stripe: outfitGrungeStripeImg,
+    outfit_cow_cardigan: outfitCowCardiganImg,
+    outfit_frog_hoodie: outfitFrogHoodieImg,
+    outfit_zip_star: outfitZipStarImg,
+    outfit_varsity_star: outfitVarsityStarImg,
+    outfit_plaid_pajama: outfitPlaidPajamaImg,
+    outfit_acab_tee: outfitAcabTeeImg,
+    outfit_jersey_99: outfitJersey99Img,
+    outfit_puffer_violet: outfitPufferVioletImg,
+    outfit_zemfira_hoodie: outfitZemfiraHoodieImg,
+    outfit_cream_red_stripe: outfitCreamRedStripeImg,
+    outfit_idontsmoke_sweater: outfitIdontsmokeSweaterImg,
+    outfit_biker_heart: outfitBikerHeartImg,
+    valentine_heart_headband: accHeartHeadbandImg,
+    march8_flower_crown: accFlowerCrownImg,
+    mythic_ps1_halo: accHaloPs1Img,
+    mythic_cyber_crown: accCrown1999Img,
+    mythic_prism_aura: accNeonAura99Img,
+    mythic_holo_crystal: accHoloCrystalImg,
+    acc_earrings_cross: accEarringsCrossImg,
+    acc_earrings_hearts: accEarringsHeartsImg,
+    acc_earrings_stars: accEarringsStarsImg,
     cross_earrings: earringCrossImg,
     heart_choker: chokerHeartImg,
     spike_choker: chokerRingImg,
@@ -615,12 +836,11 @@ export const ASSETS = {
       win: '/audio/win.mp3',
     },
     tracks: {
-      track1: '/audio/track1.mp3',
-      track2: '/audio/track2.mp3',
-      track3: '/audio/track3.mp3',
-      track4: '/audio/track4.mp3',
-      track5: '/audio/track5.mp3',
-      track6: '/audio/track6.mp3',
+      track1: `${(import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/')}audio/track1.mp3`,
+      track2: `${(import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/')}audio/track2.mp3`,
+      track3: `${(import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/')}audio/track3.mp3`,
+      track4: `${(import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/')}audio/track4.mp3`,
+      track5: `${(import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/')}audio/track5.mp3`,
     },
   },
 } as const;

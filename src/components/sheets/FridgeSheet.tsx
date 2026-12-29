@@ -281,6 +281,7 @@ export const FridgeSheet: React.FC<FridgeSheetProps> = ({isOpen, onClose}) => {
           <img
             src={ASSETS.fridge.bg}
             alt="Открытый PS1-холодильник"
+            decoding="async"
             draggable={false}
             referrerPolicy="no-referrer"
             className="pointer-events-none h-full w-full object-cover object-center select-none"

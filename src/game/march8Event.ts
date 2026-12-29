@@ -1,4 +1,6 @@
-import {syncCaseInventory, type GameState} from './gameLogic';
+import {appendUniqueId, syncCaseInventory, type GameState} from './gameLogic';
+
+export const MARCH8_GIFT_ID = 'march8_bouquet';
 
 export type March8TulipId =
   | 'boy_window'
@@ -80,9 +82,26 @@ export const MARCH8_TULIPS: readonly March8TulipConfig[] = [
 
 const VALID_TULIP_ID_SET = new Set<string>(MARCH8_TULIPS.map((t) => t.id));
 
+export interface March8EventGuardOptions {
+  activeEventTheme?: 'default' | 'newyear' | 'valentine' | 'march8';
+  gameDate?: Date;
+}
+
+function isMarch8Allowed(options?: March8EventGuardOptions): boolean {
+  if (!options) return true;
+  if (options.activeEventTheme !== undefined) {
+    return options.activeEventTheme === 'march8';
+  }
+  if (options.gameDate !== undefined) {
+    return isMarch8DateWindow(options.gameDate);
+  }
+  return true;
+}
+
 export interface March8TulipCollectResult {
   ok: boolean;
   alreadyFound: boolean;
+  reason?: 'already_found' | 'outside_event_window';
   tulipId: March8TulipId;
   nextState: GameState;
   foundCount: number;
@@ -92,7 +111,7 @@ export interface March8TulipCollectResult {
 
 export interface March8RewardClaimResult {
   ok: boolean;
-  reason?: 'incomplete' | 'already_claimed';
+  reason?: 'incomplete' | 'already_claimed' | 'outside_event_window';
   nextState: GameState;
   coinsAwarded: number;
   legendaryCasesAwarded: number;
@@ -144,12 +163,26 @@ export function applyCollectMarch8Tulip(
   state: GameState,
   tulipId: March8TulipId,
   nowMs: number = Date.now(),
+  options?: March8EventGuardOptions,
 ): March8TulipCollectResult {
   const current = sanitizeMarch8Tulips(state.march8Tulips);
+  if (!isMarch8Allowed(options)) {
+    return {
+      ok: false,
+      alreadyFound: false,
+      reason: 'outside_event_window',
+      tulipId,
+      nextState: state,
+      foundCount: current.length,
+      allCollected: current.length >= MARCH8_TOTAL_TULIPS,
+      toastText: '',
+    };
+  }
   if (current.includes(tulipId)) {
     return {
       ok: false,
       alreadyFound: true,
+      reason: 'already_found',
       tulipId,
       nextState: state,
       foundCount: current.length,
@@ -190,8 +223,21 @@ export function applyCollectMarch8Tulip(
 export function applyClaimMarch8Reward(
   state: GameState,
   nowMs: number = Date.now(),
+  options?: March8EventGuardOptions,
 ): March8RewardClaimResult {
-  if (state.march8RewardClaimed) {
+  if (!isMarch8Allowed(options)) {
+    return {
+      ok: false,
+      reason: 'outside_event_window',
+      nextState: state,
+      coinsAwarded: 0,
+      legendaryCasesAwarded: 0,
+    };
+  }
+  if (
+    state.march8RewardClaimed ||
+    (Array.isArray(state.claimedGiftIds) && state.claimedGiftIds.includes(MARCH8_GIFT_ID))
+  ) {
     return {
       ok: false,
       reason: 'already_claimed',
@@ -216,15 +262,13 @@ export function applyClaimMarch8Reward(
   const currentLegendary =
     state.caseInventory?.legendary ?? state.economy.freeCases?.legendary_case ?? 0;
 
-  const hasCrown = state.ownedItems.includes(MARCH8_FLOWER_CROWN_ITEM_ID);
-  const nextOwned = hasCrown
-    ? state.ownedItems
-    : [...state.ownedItems, MARCH8_FLOWER_CROWN_ITEM_ID];
+  const nextOwned = appendUniqueId(state.ownedItems, MARCH8_FLOWER_CROWN_ITEM_ID);
 
   const nextState = syncCaseInventory(
     {
       ...state,
       march8RewardClaimed: true,
+      claimedGiftIds: appendUniqueId(state.claimedGiftIds, MARCH8_GIFT_ID),
       economy: {
         ...state.economy,
         coins: state.economy.coins + MARCH8_REWARD_COINS,
@@ -262,6 +306,7 @@ export function debugResetMarch8Quest(
     ...state,
     march8Tulips: [],
     march8RewardClaimed: false,
+    claimedGiftIds: (state.claimedGiftIds ?? []).filter((id) => id !== MARCH8_GIFT_ID),
     lastUpdatedAt: nowMs,
   };
 }

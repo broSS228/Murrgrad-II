@@ -164,13 +164,13 @@ test('daily letters pool has >= 45 notes, is deterministic per date, and awards 
   assert.deepEqual(secondRead.nextState.readDailyLetterDates, ['2027-05-10']);
 });
 
-test('all 27 PS1 Memory Card achievements unlock, award coins + free cases (40d & 67d), and reject double claims', () => {
-  assert.equal(ACHIEVEMENTS.length, 27);
+test('all 30 PS1 Memory Card achievements unlock, award coins + free cases (40d, 67d & easter egg), and reject double claims', () => {
+  assert.equal(ACHIEVEMENTS.length, 30);
 
   const now = new Date(2027, 1, 14, 12, 0, 0);
   const base = createInitialGameState(now);
   const initialEval = evaluateAchievements(base);
-  assert.equal(initialEval.length, 27);
+  assert.equal(initialEval.length, 30);
   assert.equal(initialEval.filter((a) => a.unlocked).length, 0);
 
   // Claiming locked achievement fails cleanly
@@ -228,6 +228,7 @@ test('all 27 PS1 Memory Card achievements unlock, award coins + free cases (40d 
     readDailyLetterDates: Array.from({length: 14}, (_, i) => `2027-02-${String(i + 1).padStart(2, '0')}`),
     claimedHolidayIds: ['2027-02-14'],
     lastDogTapAt: now.getTime(),
+    teddyEasterEggFound: true,
     achievementFlags: {
       hasSleptOnBed: true,
       hasPettedDoggy: true,
@@ -236,11 +237,23 @@ test('all 27 PS1 Memory Card achievements unlock, award coins + free cases (40d 
       visitedNightMode: true,
       hasWonLegendary: true,
       hasRevealedMythic: true,
+      foundFirstEasterEgg: true,
     },
   };
 
   const fullEval = evaluateAchievements(maxed);
-  assert.equal(fullEval.filter((a) => a.unlocked).length, 27);
+  assert.equal(fullEval.filter((a) => a.unlocked).length, 30);
+  const dogAch = fullEval.find((a) => a.definition.id === 'pet_marina_dog');
+  assert.ok(dogAch);
+  assert.equal(dogAch.definition.secret, true);
+  assert.equal(dogAch.definition.coinReward, 50);
+  assert.equal(dogAch.unlocked, true);
+
+  const teddyAch = fullEval.find((a) => a.definition.id === 'secret_teddy_bear');
+  assert.ok(teddyAch);
+  assert.equal(teddyAch.definition.secret, true);
+  assert.equal(teddyAch.definition.coinReward, 100);
+  assert.equal(teddyAch.unlocked, true);
 
   let state = maxed;
   let totalExpectedReward = 0;
@@ -257,11 +270,11 @@ test('all 27 PS1 Memory Card achievements unlock, award coins + free cases (40d 
   }
 
   assert.equal(state.economy.coins, maxed.economy.coins + totalExpectedReward);
-  assert.equal(state.economy.freeCases.common_case, 1); // 0 initial + 1 from streak_40
+  assert.equal(state.economy.freeCases.common_case, 2); // 0 initial + 1 from streak_40 + 1 from secret_first_easter_egg
   assert.equal(state.economy.freeCases.legendary_case, 1); // 0 initial + 1 from streak_67 «Легендарные 67»
-  assert.equal(state.caseInventory.common, 1);
+  assert.equal(state.caseInventory.common, 2);
   assert.equal(state.caseInventory.legendary, 1);
-  assert.equal(state.claimedAchievementIds.length, 27);
+  assert.equal(state.claimedAchievementIds.length, 30);
 });
 
 test('save backup encode/decode preserves UTF-8 Cyrillic state and safely rejects invalid codes', () => {

@@ -1,20 +1,62 @@
-import React, {useEffect, useState} from 'react';
+import React, {Suspense, lazy, useEffect, useRef, useState} from 'react';
 import {BottomNav} from './components/BottomNav';
 import {GameStage} from './components/GameStage';
 import {OfflineIndicator} from './components/OfflineIndicator';
 import {PS1BootScreen} from './components/PS1BootScreen';
 import {TopHud} from './components/TopHud';
-import {FridgeSheet} from './components/sheets/FridgeSheet';
-import {GamesSheet} from './components/sheets/GamesSheet';
-import {MailSheet} from './components/sheets/MailSheet';
-import {March8QuestModal} from './components/sheets/March8QuestModal';
 import {MusicPlayerSheet} from './components/sheets/MusicPlayerSheet';
-import {NewYearGiftsModal} from './components/sheets/NewYearGiftsModal';
-import {SettingsModal} from './components/sheets/SettingsModal';
-import {ValentineEventModal} from './components/sheets/ValentineEventModal';
-import {WardrobeCasesSheet} from './components/sheets/WardrobeCasesSheet';
-import {DebugOverlay} from './components/debug/DebugOverlay';
+import {advanceDevModeSequence} from './config/debug';
+import {canShowNyWelcome} from './game/newYearEvent';
 import {GameStoreProvider, useGameStoreShallow} from './store/useGameStore';
+import {
+  prioritizeAssetGroup,
+  startBackgroundAssetPreload,
+} from './utils/assetPreloader';
+
+const KittenIntroOverlay = lazy(() =>
+  import('./components/KittenIntroOverlay').then((m) => ({default: m.KittenIntroOverlay})),
+);
+const FridgeSheet = lazy(() =>
+  import('./components/sheets/FridgeSheet').then((m) => ({default: m.FridgeSheet})),
+);
+const GamesSheet = lazy(() =>
+  import('./components/sheets/GamesSheet').then((m) => ({default: m.GamesSheet})),
+);
+const MailSheet = lazy(() =>
+  import('./components/sheets/MailSheet').then((m) => ({default: m.MailSheet})),
+);
+const March8QuestModal = lazy(() =>
+  import('./components/sheets/March8QuestModal').then((m) => ({default: m.March8QuestModal})),
+);
+const NewYearGiftsModal = lazy(() =>
+  import('./components/sheets/NewYearGiftsModal').then((m) => ({default: m.NewYearGiftsModal})),
+);
+const NewYearWelcomeModal = lazy(() =>
+  import('./components/sheets/NewYearWelcomeModal').then((m) => ({
+    default: m.NewYearWelcomeModal,
+  })),
+);
+const PolaroidViewerModal = lazy(() =>
+  import('./components/sheets/PolaroidViewerModal').then((m) => ({
+    default: m.PolaroidViewerModal,
+  })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/sheets/SettingsModal').then((m) => ({default: m.SettingsModal})),
+);
+const ValentineEventModal = lazy(() =>
+  import('./components/sheets/ValentineEventModal').then((m) => ({
+    default: m.ValentineEventModal,
+  })),
+);
+const WardrobeCasesSheet = lazy(() =>
+  import('./components/sheets/WardrobeCasesSheet').then((m) => ({
+    default: m.WardrobeCasesSheet,
+  })),
+);
+const DebugOverlay = lazy(() =>
+  import('./components/debug/DebugOverlay').then((m) => ({default: m.DebugOverlay})),
+);
 
 const CrtScanlinesOverlay: React.FC<{dimmed: boolean}> = React.memo(({dimmed}) => (
   <div
@@ -29,7 +71,9 @@ const CrtScanlinesOverlay: React.FC<{dimmed: boolean}> = React.memo(({dimmed}) =
 
 const MurrgradAppShell: React.FC = () => {
   const {
-    equippedTopId,
+    activeRoom,
+    furPresetId,
+    equipped,
     soundEnabled,
     vertexWobble,
     dithering16Bit,
@@ -43,6 +87,8 @@ const MurrgradAppShell: React.FC = () => {
     setIsMusicOpen,
     isSettingsOpen,
     setIsSettingsOpen,
+    isPolaroidOpen,
+    setIsPolaroidOpen,
     isNyGiftsOpen,
     setIsNyGiftsOpen,
     isValentineEventOpen,
@@ -51,11 +97,18 @@ const MurrgradAppShell: React.FC = () => {
     setIsMarch8ModalOpen,
     isDebugMenuOpen,
     isDebugAuthOpen,
+    openDebugAuth,
     resolvedTheme,
     activeEventTheme,
     toastMessage,
+    introSeen,
+    nyWelcomeShown,
+    nyWelcomeClaimed,
+    claimedGiftIds,
   } = useGameStoreShallow((s) => ({
-    equippedTopId: s.state.equipped.top,
+    activeRoom: s.state.preferences.activeRoom,
+    furPresetId: s.state.appearance.furPresetId,
+    equipped: s.state.equipped,
     soundEnabled: s.state.preferences.soundEnabled,
     vertexWobble: s.state.preferences.vertexWobble,
     dithering16Bit: s.state.preferences.dithering16Bit,
@@ -69,6 +122,8 @@ const MurrgradAppShell: React.FC = () => {
     setIsMusicOpen: s.setIsMusicOpen,
     isSettingsOpen: s.isSettingsOpen,
     setIsSettingsOpen: s.setIsSettingsOpen,
+    isPolaroidOpen: s.isPolaroidOpen,
+    setIsPolaroidOpen: s.setIsPolaroidOpen,
     isNyGiftsOpen: s.isNyGiftsOpen,
     setIsNyGiftsOpen: s.setIsNyGiftsOpen,
     isValentineEventOpen: s.isValentineEventOpen,
@@ -77,13 +132,45 @@ const MurrgradAppShell: React.FC = () => {
     setIsMarch8ModalOpen: s.setIsMarch8ModalOpen,
     isDebugMenuOpen: s.isDebugMenuOpen,
     isDebugAuthOpen: s.isDebugAuthOpen,
+    openDebugAuth: s.openDebugAuth,
     resolvedTheme: s.resolvedTheme,
     activeEventTheme: s.activeEventTheme,
     toastMessage: s.toastMessage,
+    introSeen: s.state.introSeen,
+    nyWelcomeShown: s.state.nyWelcomeShown,
+    nyWelcomeClaimed: s.state.nyWelcomeClaimed,
+    claimedGiftIds: s.state.claimedGiftIds,
   }));
 
   const [bootDone, setBootDone] = useState<boolean>(false);
   const [isShaking, setIsShaking] = useState<boolean>(false);
+  const devKeyBufferRef = useRef('');
+
+  // Лёгкий глобальный слушатель `devmode` (чтобы тяжёлый DebugOverlay подгружался лениво только при открытии)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+      const res = advanceDevModeSequence(devKeyBufferRef.current, e.key);
+      devKeyBufferRef.current = res.nextBuffer;
+      if (res.matched) {
+        openDebugAuth();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [openDebugAuth]);
 
   useEffect(() => {
     if (!dualshockHaptics || hapticShakeTick === 0) {
@@ -98,17 +185,68 @@ const MurrgradAppShell: React.FC = () => {
     };
   }, [hapticShakeTick, dualshockHaptics]);
 
+  // Этап 2: запускаем тихую фоновую догрузку оставшихся ассетов после входа в комнату
+  useEffect(() => {
+    if (bootDone) {
+      startBackgroundAssetPreload();
+    }
+  }, [bootDone]);
+
+  // Приоритетная подгрузка по требованию при открытии вкладок или смене комнаты/праздника
+  useEffect(() => {
+    if (!bootDone) return;
+    if (activeTab === 'fridge' || activeTab === 'wardrobe' || activeTab === 'games') {
+      void prioritizeAssetGroup(activeTab);
+    }
+  }, [bootDone, activeTab]);
+
+  useEffect(() => {
+    if (!bootDone) return;
+    void prioritizeAssetGroup('rooms');
+  }, [bootDone, activeRoom]);
+
+  useEffect(() => {
+    if (!bootDone) return;
+    if (activeEventTheme === 'newyear' || activeEventTheme === 'valentine' || activeEventTheme === 'march8') {
+      void prioritizeAssetGroup(activeEventTheme);
+    }
+  }, [bootDone, activeEventTheme]);
+
+  useEffect(() => {
+    if (!bootDone) return;
+    if (isPolaroidOpen) {
+      void prioritizeAssetGroup('polaroids');
+    }
+  }, [bootDone, isPolaroidOpen]);
+
+  const nyWelcomeEligible = canShowNyWelcome(
+    {nyWelcomeShown, nyWelcomeClaimed, claimedGiftIds},
+    activeEventTheme,
+  );
+
+  useEffect(() => {
+    if (bootDone && !introSeen && nyWelcomeEligible) {
+      void import('./components/sheets/NewYearWelcomeModal');
+    }
+  }, [bootDone, introSeen, nyWelcomeEligible]);
+
   const closeActiveSheet = () => setActiveTab('room');
   const isPs1Mode = crtEnabled;
+  const showFirstLaunchIntro = bootDone && !introSeen;
+  const showNyWelcome = bootDone && introSeen && nyWelcomeEligible;
+
   const hasOpenModal =
     activeTab !== 'room' ||
     isMusicOpen ||
     isSettingsOpen ||
+    isPolaroidOpen ||
     isNyGiftsOpen ||
     isValentineEventOpen ||
     isMarch8ModalOpen ||
     isDebugMenuOpen ||
-    isDebugAuthOpen;
+    isDebugAuthOpen ||
+    showFirstLaunchIntro ||
+    showNyWelcome;
 
   return (
     <div
@@ -142,11 +280,21 @@ const MurrgradAppShell: React.FC = () => {
         {/* Блокирующий загрузочный экран BIOS PS1 при холодном старте */}
         {!bootDone && (
           <PS1BootScreen
-            equippedTopId={equippedTopId}
+            activeRoom={activeRoom}
+            activeEventTheme={activeEventTheme}
+            isNight={resolvedTheme === 'night'}
+            furPresetId={furPresetId}
+            equipped={equipped}
             soundEnabled={soundEnabled}
             onEnterGame={() => setBootDone(true)}
           />
         )}
+
+        {/* Атмосферное интро первого запуска и последовательное новогоднее поздравление */}
+        <Suspense fallback={null}>
+          {showFirstLaunchIntro && <KittenIntroOverlay />}
+          {showNyWelcome && <NewYearWelcomeModal />}
+        </Suspense>
 
         {/* Decorative Dynamic Island visible ONLY on wide desktop preview (>=500px) */}
         <div
@@ -196,7 +344,7 @@ const MurrgradAppShell: React.FC = () => {
           <div
             role="status"
             aria-live="polite"
-            className="animate-sheet-up pointer-events-none absolute inset-x-4 top-[calc(var(--safe-top)+52px)] z-[70] flex justify-center"
+            className="animate-sheet-up pointer-events-none absolute inset-x-4 top-[calc(var(--safe-top)+52px)] z-[90] flex justify-center"
           >
             <div className="ps1-btn-active px-4 py-2 text-center font-pixel-body text-xs font-bold text-[#faf5ff]">
               {toastMessage}
@@ -217,46 +365,47 @@ const MurrgradAppShell: React.FC = () => {
         {/* Compact Indie-Zine Top HUD */}
         <TopHud />
 
-        {/* Bottom Sheets */}
-        <FridgeSheet isOpen={activeTab === 'fridge'} onClose={closeActiveSheet} />
-        <GamesSheet
-          isOpen={activeTab === 'games'}
-          onClose={closeActiveSheet}
-          isShaking={isShaking && activeTab === 'games'}
-        />
-        <WardrobeCasesSheet
-          isOpen={activeTab === 'wardrobe'}
-          onClose={closeActiveSheet}
-          isShaking={isShaking && activeTab === 'wardrobe'}
-        />
-        <MailSheet isOpen={activeTab === 'mail'} onClose={closeActiveSheet} />
+        {/* Lazy-loaded Bottom Sheets & Modals (монтируются строго по открытию) */}
+        <Suspense fallback={null}>
+          {activeTab === 'fridge' && <FridgeSheet isOpen onClose={closeActiveSheet} />}
+          {activeTab === 'games' && (
+            <GamesSheet
+              isOpen
+              onClose={closeActiveSheet}
+              isShaking={isShaking && activeTab === 'games'}
+            />
+          )}
+          {activeTab === 'wardrobe' && (
+            <WardrobeCasesSheet
+              isOpen
+              onClose={closeActiveSheet}
+              isShaking={isShaking && activeTab === 'wardrobe'}
+            />
+          )}
+          {activeTab === 'mail' && <MailSheet isOpen onClose={closeActiveSheet} />}
+          {isSettingsOpen && (
+            <SettingsModal isOpen onClose={() => setIsSettingsOpen(false)} />
+          )}
+          {isNyGiftsOpen && (
+            <NewYearGiftsModal isOpen onClose={() => setIsNyGiftsOpen(false)} />
+          )}
+          {isValentineEventOpen && (
+            <ValentineEventModal isOpen onClose={() => setIsValentineEventOpen(false)} />
+          )}
+          {isMarch8ModalOpen && (
+            <March8QuestModal isOpen onClose={() => setIsMarch8ModalOpen(false)} />
+          )}
+          {isPolaroidOpen && (
+            <PolaroidViewerModal isOpen onClose={() => setIsPolaroidOpen(false)} />
+          )}
+          {(isDebugAuthOpen || isDebugMenuOpen) && <DebugOverlay />}
+        </Suspense>
 
         {/* Persistent Music Player (audio stays mounted even when closed) */}
         <MusicPlayerSheet isOpen={isMusicOpen} onClose={() => setIsMusicOpen(false)} />
 
-        {/* Settings Modal («Настройки → Экспериментальные функции») */}
-        <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-
-        {/* Модалка распаковки 3 стартовых новогодних подарков под ёлкой */}
-        <NewYearGiftsModal isOpen={isNyGiftsOpen} onClose={() => setIsNyGiftsOpen(false)} />
-
-        {/* Модалка романтического ивента «12–15 ФЕВРАЛЯ: Atomic Sakura-Pink» */}
-        <ValentineEventModal
-          isOpen={isValentineEventOpen}
-          onClose={() => setIsValentineEventOpen(false)}
-        />
-
-        {/* Модалка весеннего квеста «8 МАРТА: Собери 8 тюльпанов 🌷» */}
-        <March8QuestModal
-          isOpen={isMarch8ModalOpen}
-          onClose={() => setIsMarch8ModalOpen(false)}
-        />
-
         {/* 5-Tab Bottom Navigation Bar */}
         <BottomNav />
-
-        {/* Hidden Debug Auth Modal & Full-Screen Debug Menu */}
-        <DebugOverlay />
 
         {/* Subtle Home Indicator line visible ONLY inside wide desktop preview frame (>=500px) */}
         <div

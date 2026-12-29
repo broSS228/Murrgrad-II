@@ -856,3 +856,492 @@ export async function generatePixelEyelids(baseFurSrc: string): Promise<PixelEye
     eyelidInFlight.delete(baseFurSrc);
   }
 }
+
+/* ============================================================================
+ * ВЫРЕЗКА 3D-АКСЕССУАРОВ ГОЛОВЫ И УШЕЙ (НА БАЗЕ ПОЛНЫХ СПРАЙТОВ КОТА)
+ * ============================================================================ */
+
+export type AccessoryEarringSide = 'both' | 'left' | 'right';
+
+export interface ExtractedAccessoryAsset {
+  /** Полноразмерный 512×512 вырезанный слой, выровненный пиксель-в-пиксель по котику */
+  layerUrl: string;
+  /** Плотно кадрированный 192×192 спрайт-превью для карточек Шкафа и рулетки Кейсов */
+  previewUrl: string;
+}
+
+const ACCESSORY_PREVIEW_SIZE = 192;
+const headAccessoryCache = new Map<string, ExtractedAccessoryAsset>();
+const headAccessoryInFlight = new Map<string, Promise<ExtractedAccessoryAsset>>();
+const earAccessoryCache = new Map<string, ExtractedAccessoryAsset>();
+const earAccessoryInFlight = new Map<string, Promise<ExtractedAccessoryAsset>>();
+
+/**
+ * Допустимая зона для 3D-аксессуаров головы (ободок, венок, нимб, корона).
+ * Исключает глаза/лицо ниже лба (`ny > 0.255` в центре), но оставляет виски до `ny <= 0.315`
+ * для боковых дуг ободка и крайних тюльпанов венка.
+ */
+export function isInsideHeadAccessoryZone(nx: number, ny: number): boolean {
+  if (ny < 0 || ny > 0.318) return false;
+  if (ny > 0.255 && nx > 0.345 && nx < 0.655) return false;
+  return true;
+}
+
+/**
+ * Допустимая зона для 3D-серёжек в слоте `УШИ` (внешние края левого и правого уха).
+ */
+export function isInsideEarAccessoryZone(
+  nx: number,
+  ny: number,
+  side: AccessoryEarringSide = 'both',
+): boolean {
+  if (ny < 0.17 || ny > 0.37) return false;
+  const inLeft = nx >= 0.23 && nx <= 0.358;
+  const inRight = nx >= 0.642 && nx <= 0.77;
+  if (side === 'left') return inLeft;
+  if (side === 'right') return inRight;
+  return inLeft || inRight;
+}
+
+/**
+ * Чистый предикат сохранения пикселя аксессуара:
+ * сохраняет пиксели вне базового силуэта котёнка ИЛИ пиксели, чей RGB сильно
+ * отличается от ближайшего пикселя рыжего оригинала в окне 5×5 (убирает сдвиг 1–2px).
+ */
+export function shouldKeepAccessoryPixel(
+  a: number,
+  minNeighborDiff: number,
+  anyBaseOpaque: boolean,
+  colorDiffThreshold: number,
+): boolean {
+  if (a < 22) return false;
+  if (!anyBaseOpaque) return true;
+  return minNeighborDiff > colorDiffThreshold;
+}
+
+function computeNeighborhoodBaseDiff(
+  dPixels: Uint8ClampedArray,
+  bPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  radius: number,
+): {minDiff: number; anyBaseOpaque: boolean} {
+  const idx = (y * width + x) * 4;
+  const r = dPixels[idx];
+  const g = dPixels[idx + 1];
+  const b = dPixels[idx + 2];
+
+  let minDiff = 999;
+  let anyBaseOpaque = false;
+  const yMin = Math.max(0, y - radius);
+  const yMax = Math.min(height - 1, y + radius);
+  const xMin = Math.max(0, x - radius);
+  const xMax = Math.min(width - 1, x + radius);
+
+  for (let yy = yMin; yy <= yMax; yy++) {
+    const row = yy * width;
+    for (let xx = xMin; xx <= xMax; xx++) {
+      const bi = (row + xx) * 4;
+      if (bPixels[bi + 3] >= 30) {
+        anyBaseOpaque = true;
+        const diff =
+          Math.abs(r - bPixels[bi]) +
+          Math.abs(g - bPixels[bi + 1]) +
+          Math.abs(b - bPixels[bi + 2]);
+        if (diff < minDiff) {
+          minDiff = diff;
+          if (minDiff === 0) return {minDiff: 0, anyBaseOpaque: true};
+        }
+      }
+    }
+  }
+
+  return {minDiff, anyBaseOpaque};
+}
+
+function findOpaqueBounds(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  xStart: number = 0,
+  xEnd: number = width - 1,
+): {minX: number; minY: number; maxX: number; maxY: number} | null {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = xStart; x <= xEnd; x++) {
+      if (pixels[(row + x) * 4 + 3] >= 24) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null;
+  return {minX, minY, maxX, maxY};
+}
+
+async function buildTightSquarePreview(
+  srcCanvas: HTMLCanvasElement,
+  bounds: {minX: number; minY: number; maxX: number; maxY: number} | null,
+): Promise<string> {
+  if (!bounds) {
+    return canvasToBlobUrl(srcCanvas);
+  }
+  const {canvas, ctx} = createCanvas(ACCESSORY_PREVIEW_SIZE);
+  const bw = Math.max(1, bounds.maxX - bounds.minX + 1);
+  const bh = Math.max(1, bounds.maxY - bounds.minY + 1);
+  const pad = Math.round(ACCESSORY_PREVIEW_SIZE * 0.1);
+  const avail = ACCESSORY_PREVIEW_SIZE - pad * 2;
+  const scale = Math.min(avail / bw, avail / bh);
+  const dw = Math.round(bw * scale);
+  const dh = Math.round(bh * scale);
+  const dx = Math.round((ACCESSORY_PREVIEW_SIZE - dw) / 2);
+  const dy = Math.round((ACCESSORY_PREVIEW_SIZE - dh) / 2);
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(srcCanvas, bounds.minX, bounds.minY, bw, bh, dx, dy, dw, dh);
+  return canvasToBlobUrl(canvas);
+}
+
+async function buildEarringsPairPreview(
+  srcCanvas: HTMLCanvasElement,
+  pixels: Uint8ClampedArray,
+  side: AccessoryEarringSide,
+): Promise<string> {
+  const midX = Math.floor(CANVAS_SIZE / 2);
+  const leftBounds = side !== 'right' ? findOpaqueBounds(pixels, CANVAS_SIZE, CANVAS_SIZE, 0, midX - 1) : null;
+  const rightBounds = side !== 'left' ? findOpaqueBounds(pixels, CANVAS_SIZE, CANVAS_SIZE, midX, CANVAS_SIZE - 1) : null;
+
+  if (leftBounds && rightBounds) {
+    const {canvas, ctx} = createCanvas(ACCESSORY_PREVIEW_SIZE);
+    const lw = Math.max(1, leftBounds.maxX - leftBounds.minX + 1);
+    const lh = Math.max(1, leftBounds.maxY - leftBounds.minY + 1);
+    const rw = Math.max(1, rightBounds.maxX - rightBounds.minX + 1);
+    const rh = Math.max(1, rightBounds.maxY - rightBounds.minY + 1);
+
+    const padX = 14;
+    const gap = 14;
+    const padY = 16;
+    const slotW = (ACCESSORY_PREVIEW_SIZE - padX * 2 - gap) / 2;
+    const slotH = ACCESSORY_PREVIEW_SIZE - padY * 2;
+    const scale = Math.min(slotW / Math.max(lw, rw), slotH / Math.max(lh, rh));
+
+    const dlw = Math.round(lw * scale);
+    const dlh = Math.round(lh * scale);
+    const drw = Math.round(rw * scale);
+    const drh = Math.round(rh * scale);
+
+    const totalW = dlw + gap + drw;
+    const startX = Math.round((ACCESSORY_PREVIEW_SIZE - totalW) / 2);
+    const leftY = Math.round((ACCESSORY_PREVIEW_SIZE - dlh) / 2);
+    const rightY = Math.round((ACCESSORY_PREVIEW_SIZE - drh) / 2);
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(srcCanvas, leftBounds.minX, leftBounds.minY, lw, lh, startX, leftY, dlw, dlh);
+    ctx.drawImage(
+      srcCanvas,
+      rightBounds.minX,
+      rightBounds.minY,
+      rw,
+      rh,
+      startX + dlw + gap,
+      rightY,
+      drw,
+      drh,
+    );
+    return canvasToBlobUrl(canvas);
+  }
+
+  return buildTightSquarePreview(srcCanvas, leftBounds ?? rightBounds);
+}
+
+/**
+ * Заполняет замкнутые внутренние «дыры» в вырезанной маске аксессуара (4-связный BFS от краёв холста):
+ * любой прозрачный пиксель, до которого нельзя добраться снаружи, восстанавливается из `sourcePixels`,
+ * чтобы светлые/тёплые детали внутри ободка, короны, нимба или серёжек не просвечивали насквозь.
+ */
+export function fillInteriorMaskHoles(
+  pixels: Uint8ClampedArray,
+  sourcePixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  alphaThreshold: number = 20,
+): number {
+  const total = width * height;
+  if (total <= 0) return 0;
+
+  const exterior = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const tryEnqueue = (idx: number) => {
+    if (exterior[idx] === 1) return;
+    if (pixels[idx * 4 + 3] < alphaThreshold) {
+      exterior[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    tryEnqueue(x);
+    tryEnqueue((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    tryEnqueue(y * width);
+    tryEnqueue(y * width + (width - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % width;
+    const y = (idx - x) / width;
+
+    if (x > 0) tryEnqueue(idx - 1);
+    if (x < width - 1) tryEnqueue(idx + 1);
+    if (y > 0) tryEnqueue(idx - width);
+    if (y < height - 1) tryEnqueue(idx + width);
+  }
+
+  let filledCount = 0;
+  for (let idx = 0; idx < total; idx++) {
+    if (exterior[idx] === 1) continue;
+    const p = idx * 4;
+    if (pixels[p + 3] < alphaThreshold && sourcePixels[p + 3] >= alphaThreshold) {
+      pixels[p] = sourcePixels[p];
+      pixels[p + 1] = sourcePixels[p + 1];
+      pixels[p + 2] = sourcePixels[p + 2];
+      pixels[p + 3] = sourcePixels[p + 3];
+      filledCount++;
+    }
+  }
+
+  return filledCount;
+}
+
+function buildHeadAccessoryKey(src: string, baseGingerSrc: string): string {
+  return `head-v2|${src}|${baseGingerSrc}`;
+}
+
+export function getCachedHeadAccessory(
+  src: string,
+  baseGingerSrc: string,
+): ExtractedAccessoryAsset | null {
+  return headAccessoryCache.get(buildHeadAccessoryKey(src, baseGingerSrc)) ?? null;
+}
+
+/**
+ * Вырезает 3D-аксессуар головы (ободок, венок, нимб, корона) из полного спрайта на рыжем котёнке,
+ * возвращая выровненный 512×512 слой поверх любого окраса/одежды + плотное превью 192×192.
+ */
+export async function extractHeadAccessory(
+  src: string,
+  baseGingerSrc: string,
+): Promise<ExtractedAccessoryAsset> {
+  const key = buildHeadAccessoryKey(src, baseGingerSrc);
+  const cached = headAccessoryCache.get(key);
+  if (cached) return cached;
+
+  const inFlight = headAccessoryInFlight.get(key);
+  if (inFlight) return inFlight;
+
+  const task = (async () => {
+    if (typeof document === 'undefined') {
+      return {layerUrl: src, previewUrl: src};
+    }
+
+    const [accImg, baseImg] = await Promise.all([
+      loadImageCached(src),
+      loadImageCached(baseGingerSrc),
+    ]);
+
+    const {canvas: accCanvas, ctx: accCtx} = createCanvas(CANVAS_SIZE);
+    const {ctx: baseCtx} = createCanvas(CANVAS_SIZE);
+
+    accCtx.drawImage(accImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+    const accData = accCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const dPixels = accData.data;
+    const origPixels = new Uint8ClampedArray(dPixels);
+    const bPixels = baseData.data;
+
+    for (let y = 0; y < CANVAS_SIZE; y++) {
+      const ny = y / CANVAS_SIZE;
+      const rowOffset = y * CANVAS_SIZE;
+      for (let x = 0; x < CANVAS_SIZE; x++) {
+        const idx = (rowOffset + x) * 4;
+        const a = dPixels[idx + 3];
+        if (a === 0) continue;
+
+        const nx = x / CANVAS_SIZE;
+        if (!isInsideHeadAccessoryZone(nx, ny)) {
+          dPixels[idx + 3] = 0;
+          continue;
+        }
+
+        const {minDiff, anyBaseOpaque} = computeNeighborhoodBaseDiff(
+          dPixels,
+          bPixels,
+          CANVAS_SIZE,
+          CANVAS_SIZE,
+          x,
+          y,
+          2,
+        );
+        if (!shouldKeepAccessoryPixel(a, minDiff, anyBaseOpaque, 76)) {
+          dPixels[idx + 3] = 0;
+        }
+      }
+    }
+
+    fillInteriorMaskHoles(dPixels, origPixels, CANVAS_SIZE, CANVAS_SIZE);
+    removeIsolatedArtifactPixels(dPixels, CANVAS_SIZE, CANVAS_SIZE);
+    accCtx.putImageData(accData, 0, 0);
+
+    const bounds = findOpaqueBounds(dPixels, CANVAS_SIZE, CANVAS_SIZE);
+    const [layerUrl, previewUrl] = await Promise.all([
+      canvasToBlobUrl(accCanvas),
+      buildTightSquarePreview(accCanvas, bounds),
+    ]);
+
+    const result: ExtractedAccessoryAsset = {layerUrl, previewUrl};
+    headAccessoryCache.set(key, result);
+    return result;
+  })();
+
+  headAccessoryInFlight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    headAccessoryInFlight.delete(key);
+  }
+}
+
+function buildEarAccessoryKey(
+  src: string,
+  baseGingerSrc: string,
+  side: AccessoryEarringSide,
+): string {
+  return `ear-v3|${src}|${baseGingerSrc}|${side}`;
+}
+
+export function isWarmGingerEarFur(r: number, g: number, b: number): boolean {
+  return r >= 90 && r <= 240 && r - g >= 22 && g - b >= 18 && b <= 136;
+}
+
+export function getCachedEarAccessory(
+  src: string,
+  baseGingerSrc: string,
+  side: AccessoryEarringSide = 'both',
+): ExtractedAccessoryAsset | null {
+  return earAccessoryCache.get(buildEarAccessoryKey(src, baseGingerSrc, side)) ?? null;
+}
+
+/**
+ * Вырезает 3D-серёжки из полного спрайта на рыжем котёнке (поддерживает левое/правое/оба уха),
+ * возвращая выровненный 512×512 слой + увеличенную карточку-превью 192×192 с парой серёжек.
+ */
+export async function extractEarAccessory(
+  src: string,
+  baseGingerSrc: string,
+  side: AccessoryEarringSide = 'both',
+): Promise<ExtractedAccessoryAsset> {
+  const key = buildEarAccessoryKey(src, baseGingerSrc, side);
+  const cached = earAccessoryCache.get(key);
+  if (cached) return cached;
+
+  const inFlight = earAccessoryInFlight.get(key);
+  if (inFlight) return inFlight;
+
+  const task = (async () => {
+    if (typeof document === 'undefined') {
+      return {layerUrl: src, previewUrl: src};
+    }
+
+    const [accImg, baseImg] = await Promise.all([
+      loadImageCached(src),
+      loadImageCached(baseGingerSrc),
+    ]);
+
+    const {canvas: accCanvas, ctx: accCtx} = createCanvas(CANVAS_SIZE);
+    const {ctx: baseCtx} = createCanvas(CANVAS_SIZE);
+
+    accCtx.drawImage(accImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+    const accData = accCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const dPixels = accData.data;
+    const origPixels = new Uint8ClampedArray(dPixels);
+    const bPixels = baseData.data;
+
+    for (let y = 0; y < CANVAS_SIZE; y++) {
+      const ny = y / CANVAS_SIZE;
+      const rowOffset = y * CANVAS_SIZE;
+      for (let x = 0; x < CANVAS_SIZE; x++) {
+        const idx = (rowOffset + x) * 4;
+        const a = dPixels[idx + 3];
+        if (a === 0) continue;
+
+        const nx = x / CANVAS_SIZE;
+        if (!isInsideEarAccessoryZone(nx, ny, side)) {
+          dPixels[idx + 3] = 0;
+          continue;
+        }
+
+        const r = dPixels[idx];
+        const g = dPixels[idx + 1];
+        const b = dPixels[idx + 2];
+        if (isWarmGingerEarFur(r, g, b)) {
+          dPixels[idx + 3] = 0;
+          continue;
+        }
+
+        const {minDiff, anyBaseOpaque} = computeNeighborhoodBaseDiff(
+          dPixels,
+          bPixels,
+          CANVAS_SIZE,
+          CANVAS_SIZE,
+          x,
+          y,
+          4,
+        );
+        if (!shouldKeepAccessoryPixel(a, minDiff, anyBaseOpaque, 68)) {
+          dPixels[idx + 3] = 0;
+        }
+      }
+    }
+
+    fillInteriorMaskHoles(dPixels, origPixels, CANVAS_SIZE, CANVAS_SIZE);
+    removeIsolatedArtifactPixels(dPixels, CANVAS_SIZE, CANVAS_SIZE);
+    accCtx.putImageData(accData, 0, 0);
+
+    const [layerUrl, previewUrl] = await Promise.all([
+      canvasToBlobUrl(accCanvas),
+      buildEarringsPairPreview(accCanvas, dPixels, side),
+    ]);
+
+    const result: ExtractedAccessoryAsset = {layerUrl, previewUrl};
+    earAccessoryCache.set(key, result);
+    return result;
+  })();
+
+  earAccessoryInFlight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    earAccessoryInFlight.delete(key);
+  }
+}
+

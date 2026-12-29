@@ -2,16 +2,16 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Gift, Shirt, ShoppingBag, Sparkles, Ticket, Zap} from 'lucide-react';
 import {
   CASES,
+  COUPON_TEMPLATES,
   RARITY_META,
   type CaseDefinition,
   type CaseLootEntry,
   type Rarity,
 } from '../../data/stage2Content';
-import {rollDebugLegendaryLoot, rollDebugMythicLoot} from '../../game/debugLogic';
 import {caseIdToType} from '../../game/gameLogic';
 import {
   buildRouletteStrip,
-  rollCaseLoot,
+  getCaseRarityOdds,
   ROULETTE_CARD_COUNT,
   ROULETTE_WIN_INDEX,
   type CaseOpenOutcome,
@@ -20,7 +20,11 @@ import {useGameStore} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
 import {AssetImage} from '../AssetImage';
 import {MurrCoinIcon} from '../MurrCoinIcon';
-import {MythicClassifiedPreview, MythicItemThumbnail} from '../MythicVisuals';
+import {
+  ExtractedAccessoryThumb,
+  MythicClassifiedPreview,
+  MythicItemThumbnail,
+} from '../MythicVisuals';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
 
 interface CasesTabProps {
@@ -39,6 +43,7 @@ const TURBO_SPIN_DURATION_MS = 1800;
 interface ActiveSpin {
   caseDef: CaseDefinition;
   wonLoot: CaseLootEntry;
+  outcome: CaseOpenOutcome;
   strip: CaseLootEntry[];
   jitterPx: number;
   durationMs: number;
@@ -53,6 +58,9 @@ const RARITY_SLOT_CLASS: Record<Rarity, string> = {
   epic: 'ps1-rarity-epic',
   legendary: 'ps1-rarity-legendary',
   mythic: 'ps1-rarity-mythic',
+  event_newyear: 'ps1-rarity-event-newyear',
+  event_valentine: 'ps1-rarity-event-valentine',
+  event_march8: 'ps1-rarity-event-march8',
 };
 
 const RARITY_TEXT_CLASS: Record<Rarity, string> = {
@@ -62,7 +70,18 @@ const RARITY_TEXT_CLASS: Record<Rarity, string> = {
   epic: 'text-[#e879f9]',
   legendary: 'text-[#fde047]',
   mythic: 'text-[#fb7185]',
+  event_newyear: 'text-[#fde68a]',
+  event_valentine: 'text-[#ff9ad5]',
+  event_march8: 'text-[#66f2ce]',
 };
+
+const CASE_ODDS_DISPLAY: Array<{rarity: Rarity; shortLabel: string}> = [
+  {rarity: 'common', shortLabel: 'Обыч.'},
+  {rarity: 'rare', shortLabel: 'Редк.'},
+  {rarity: 'epic', shortLabel: 'Эпик'},
+  {rarity: 'legendary', shortLabel: 'Лег.'},
+  {rarity: 'mythic', shortLabel: 'Мифик'},
+];
 
 export const CasesTab: React.FC<CasesTabProps> = ({
   onGoToWardrobe,
@@ -72,12 +91,9 @@ export const CasesTab: React.FC<CasesTabProps> = ({
 }) => {
   const {
     state,
-    debugFlags,
-    consumeForceNextLegendary,
-    consumeForceNextMythic,
     buyCase,
-    consumeCaseFromInventory,
-    openCaseWithResult,
+    openCaseFromInventoryAtomic,
+    announceCaseOutcome,
     toggleEquipItem,
     triggerHapticFeedback,
   } = useGameStore();
@@ -97,10 +113,13 @@ export const CasesTab: React.FC<CasesTabProps> = ({
   const coinHintTimerRef = useRef<number | null>(null);
   const tickRafRef = useRef<number | null>(null);
   const isSpinningRef = useRef<boolean>(false);
+  const winOutcomeRef = useRef(winOutcome);
+  winOutcomeRef.current = winOutcome;
+  const lastBuyAtRef = useRef<number>(0);
   const soundEnabledRef = useRef<boolean>(state.preferences.soundEnabled);
   soundEnabledRef.current = state.preferences.soundEnabled;
-  const openCaseRef = useRef(openCaseWithResult);
-  openCaseRef.current = openCaseWithResult;
+  const announceOutcomeRef = useRef(announceCaseOutcome);
+  announceOutcomeRef.current = announceCaseOutcome;
   const hapticRef = useRef(triggerHapticFeedback);
   hapticRef.current = triggerHapticFeedback;
 
@@ -136,7 +155,11 @@ export const CasesTab: React.FC<CasesTabProps> = ({
 
   const handleBuyCase = useCallback(
     (caseDef: CaseDefinition) => {
-      if (isSpinningRef.current) return;
+      if (isSpinningRef.current || winOutcomeRef.current !== null) return;
+      const nowMs = Date.now();
+      if (nowMs - lastBuyAtRef.current < 240) return;
+      lastBuyAtRef.current = nowMs;
+
       const caseType = caseIdToType(caseDef.id);
       const res = buyCase(caseType, 1);
       if (!res.ok) {
@@ -159,49 +182,34 @@ export const CasesTab: React.FC<CasesTabProps> = ({
   );
 
   const startCaseRollFromInventory = useCallback(
-    (caseDef: CaseDefinition) => {
+    (caseDef: CaseDefinition, options?: {allowFromWinModal?: boolean}) => {
       if (isSpinningRef.current) return;
+      if (!options?.allowFromWinModal && winOutcomeRef.current !== null) return;
+      isSpinningRef.current = true;
 
-      const caseType = caseIdToType(caseDef.id);
-      const consumed = consumeCaseFromInventory(caseType);
-      if (!consumed) {
+      const atomicResult = openCaseFromInventoryAtomic(caseDef);
+      if (!atomicResult.ok) {
+        isSpinningRef.current = false;
         soundEngine.playUiBack(soundEnabledRef.current);
         return;
       }
 
+      const {wonLoot, outcome} = atomicResult;
       soundEngine.playUiConfirm(soundEnabledRef.current);
       cleanupSpinTimers();
       isSpinningRef.current = true;
+      winOutcomeRef.current = null;
       setCoinHintPrice(null);
       setWinOutcome(null);
       setSpinStarted(false);
-
-      let wonLoot: CaseLootEntry;
-      if (debugFlags.forceNextMythic) {
-        wonLoot = rollDebugMythicLoot(caseDef);
-        consumeForceNextMythic();
-      } else if (debugFlags.forceNextLegendary) {
-        wonLoot = rollDebugLegendaryLoot(caseDef);
-        consumeForceNextLegendary();
-      } else {
-        wonLoot = rollCaseLoot(caseDef);
-      }
 
       const strip = buildRouletteStrip(caseDef, wonLoot, ROULETTE_CARD_COUNT, ROULETTE_WIN_INDEX);
       const jitterPx = Math.round((Math.random() - 0.5) * 40);
       const durationMs = turboCases ? TURBO_SPIN_DURATION_MS : NORMAL_SPIN_DURATION_MS;
 
-      setActiveSpin({caseDef, wonLoot, strip, jitterPx, durationMs});
+      setActiveSpin({caseDef, wonLoot, outcome, strip, jitterPx, durationMs});
     },
-    [
-      cleanupSpinTimers,
-      consumeCaseFromInventory,
-      consumeForceNextLegendary,
-      consumeForceNextMythic,
-      debugFlags.forceNextLegendary,
-      debugFlags.forceNextMythic,
-      turboCases,
-    ],
+    [cleanupSpinTimers, openCaseFromInventoryAtomic, turboCases],
   );
 
   // Trigger CSS transition & rAF tick audio synced with real strip position
@@ -266,9 +274,8 @@ export const CasesTab: React.FC<CasesTabProps> = ({
             tickRafRef.current = null;
           }
           isSpinningRef.current = false;
-          const outcome = openCaseRef.current(activeSpin.caseDef, activeSpin.wonLoot, {
-            preConsumedFromInventory: true,
-          });
+          const outcome = activeSpin.outcome;
+          announceOutcomeRef.current(outcome);
           soundEngine.playWinFanfare(soundEnabledRef.current, activeSpin.wonLoot.rarity);
           if (
             activeSpin.wonLoot.rarity === 'mythic' ||
@@ -349,13 +356,15 @@ export const CasesTab: React.FC<CasesTabProps> = ({
         </div>
       )}
 
-      {/* Два чистых кейса: «Обычный кейс» (180) и «Легендарный кейс» (600) — без «Что внутри?» и шансов */}
+      {/* Два кейса: «Обычный кейс» (180) и «Легендарный кейс» (600) с точными шансами выпадения */}
       <div className="soft-scroll flex-1 space-y-3 overflow-y-auto px-0.5 pt-0.5 pb-28">
         {CASES.map((caseDef) => {
           const isLegendaryCase = caseDef.id === 'legendary_case';
           const stockCount = isLegendaryCase ? legendaryStock : commonStock;
           const canAffordBuy = state.economy.coins >= caseDef.price;
           const hasStock = stockCount > 0;
+          const odds = getCaseRarityOdds(caseDef);
+          const visibleOdds = CASE_ODDS_DISPLAY.filter(({rarity}) => odds[rarity] > 0);
 
           return (
             <div
@@ -393,6 +402,32 @@ export const CasesTab: React.FC<CasesTabProps> = ({
                   </p>
                 </div>
               </div>
+
+              {/* Точные шансы выпадения редкостей — в одну чёткую строку без переносов */}
+              <div
+                data-testid={`case-odds-${caseDef.id}`}
+                className="ps1-lcd mt-2.5 flex items-center justify-between gap-1 border-[#a855f7]/35 px-2 py-1.5 font-pixel-body text-[9.5px] leading-none font-bold whitespace-nowrap tabular-nums"
+              >
+                {visibleOdds.map(({rarity, shortLabel}) => (
+                  <span key={rarity} className={RARITY_TEXT_CLASS[rarity]}>
+                    {shortLabel} {odds[rarity]}%
+                  </span>
+                ))}
+              </div>
+
+              {/* Базовые шансы 3 личных купонов в Легендарном кейсе */}
+              {isLegendaryCase && (
+                <div
+                  data-testid="legendary-coupon-odds-bar"
+                  className="ps1-lcd mt-1.5 flex items-center justify-between gap-1 border-[#fbbf24]/35 px-2 py-1 font-pixel-body text-[9px] leading-none font-bold whitespace-nowrap text-[#fde68a] tabular-nums"
+                >
+                  {COUPON_TEMPLATES.map((tpl) => (
+                    <span key={tpl.id}>
+                      {tpl.emoji} {tpl.title} {tpl.baseChancePercent}%
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {/* Раздельные кнопки: КУПИТЬ (+1) на склад и ОТКРЫТЬ со склада */}
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -557,7 +592,15 @@ export const CasesTab: React.FC<CasesTabProps> = ({
                     >
                       <div className="h-1.5 w-10" style={{backgroundColor: meta.color}} />
                       <div className="flex h-11 w-11 items-center justify-center overflow-hidden text-3xl">
-                        {card.assetPath ? (
+                        {card.assetPath &&
+                        (card.previewMode === 'head' || card.previewMode === 'ears') ? (
+                          <ExtractedAccessoryThumb
+                            src={card.assetPath}
+                            mode={card.previewMode}
+                            alt={card.name}
+                            className="h-10 w-10 object-contain"
+                          />
+                        ) : card.assetPath ? (
                           <AssetImage
                             src={card.assetPath}
                             alt={card.name}
@@ -670,6 +713,14 @@ export const CasesTab: React.FC<CasesTabProps> = ({
                 >
                   {isMythic ? (
                     <MythicItemThumbnail itemId={loot.id} size="lg" />
+                  ) : loot.assetPath &&
+                    (loot.previewMode === 'head' || loot.previewMode === 'ears') ? (
+                    <ExtractedAccessoryThumb
+                      src={loot.assetPath}
+                      mode={loot.previewMode}
+                      alt={loot.name}
+                      className="h-20 w-20 object-contain"
+                    />
                   ) : loot.assetPath ? (
                     <AssetImage
                       src={loot.assetPath}
@@ -759,8 +810,9 @@ export const CasesTab: React.FC<CasesTabProps> = ({
                         data-testid="case-win-open-more-btn"
                         onClick={() => {
                           const target = winOutcome.caseDef;
+                          winOutcomeRef.current = null;
                           setWinOutcome(null);
-                          startCaseRollFromInventory(target);
+                          startCaseRollFromInventory(target, {allowFromWinModal: true});
                         }}
                         className="ps1-btn-primary flex min-h-[42px] flex-[1.35] items-center justify-center gap-1 px-2.5 py-2 font-pixel-body text-[11.5px] font-bold text-white uppercase"
                       >

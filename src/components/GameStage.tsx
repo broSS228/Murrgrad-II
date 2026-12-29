@@ -58,7 +58,7 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
   const isNewYear = activeEventTheme === 'newyear';
   const isValentine = activeEventTheme === 'valentine';
   const isMarch8 = activeEventTheme === 'march8';
-  const remainingNyGifts = getRemainingNyGiftCount(state.nyGiftBoxesClaimed);
+  const remainingNyGifts = getRemainingNyGiftCount(state.nyGiftBoxesClaimed, state.claimedGiftIds);
   const showNyGiftsButton = shouldShowNyGiftsButton(state, activeEventTheme);
   const unclaimedValentineCount = isValentine
     ? getUnclaimedUnlockedValentineCount(
@@ -120,7 +120,23 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
         : 'duration-500';
 
   const showBubble = isSpeechVisible && sleepPhase !== 'sleeping' && speechChars.length > 0;
+  const isTyping = typedLength < speechChars.length;
   const visibleSpeech = speechChars.slice(0, typedLength).join('');
+
+  const handleFinishTyping = () => {
+    if (isTyping) {
+      setTypedLength(speechChars.length);
+    }
+  };
+
+  const handleKittenPet = (relX?: number, relY?: number) => {
+    if (showBubble && isTyping) {
+      setTypedLength(speechChars.length);
+      petKitten(relX, relY, true);
+      return;
+    }
+    petKitten(relX, relY);
+  };
 
   return (
     <main
@@ -168,14 +184,23 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
       {showBubble && (
         <div
           aria-live="polite"
-          className="pointer-events-none absolute inset-x-4 bottom-[calc(12%+min(380px,max(320px,44dvh))+6px)] z-[26] flex justify-center transition-all duration-150"
+          className="pointer-events-none absolute inset-x-3 bottom-[calc(11.5%+min(368px,max(296px,43dvh))+4px)] z-[26] flex justify-center transition-all duration-150"
         >
           <div
+            role="button"
+            tabIndex={0}
             data-testid="kitten-dialogue-box"
-            className="ps1-module relative max-w-[308px] px-3.5 pt-2.5 pr-7 pb-2.5 text-left"
+            data-typing-complete={isTyping ? 'false' : 'true'}
+            onClick={handleFinishTyping}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                handleFinishTyping();
+              }
+            }}
+            className="ps1-module pointer-events-auto relative max-w-[min(72vw,286px)] cursor-pointer px-3.5 pt-2.5 pr-7 pb-2.5 text-left"
           >
             <Ps1Screws inset="tight" />
-            <p className="font-pixel-body text-[13.5px] leading-snug font-semibold text-[#faf5ff] drop-shadow-[0_1px_0_#090410]">
+            <p className="font-pixel-body text-[13.5px] leading-snug font-semibold break-words whitespace-pre-wrap text-[#faf5ff] drop-shadow-[0_1px_0_#090410]">
               {visibleSpeech}
             </p>
             {/* Мигающий пиксельный треугольник ▼ в правом нижнем углу */}
@@ -236,7 +261,7 @@ export const GameStage: React.FC<GameStageProps> = ({isRoomPaused = false}) => {
           bounceTick={petBounceTick}
           celebrateSpinTick={celebrateSpinTick}
           wakeStretchTick={wakeStretchTick}
-          onPet={petKitten}
+          onPet={handleKittenPet}
           onWakeUp={wakeUpFromBed}
           showFloorIntegration
           roomContext={activeRoom}

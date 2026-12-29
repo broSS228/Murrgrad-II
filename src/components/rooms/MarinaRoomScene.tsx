@@ -69,15 +69,15 @@ export const MarinaRoomScene: React.FC<MarinaRoomSceneProps> = ({
       )}
 
       {/*
-        Невидимая кликабельная зона-пасхалка поверх спящей чёрно-белой собачки на кровати
-        (right: 16%, bottom: 37%, width: 18%, height: 8%).
+        Невидимая кликабельная зона поверх спящей собачки на пледе во всех сезонных фонах
+        (default, newyear, valentine, march8).
       */}
       <button
         type="button"
         data-testid="doggy-hotspot"
         onClick={onTapDoggy}
-        aria-label="Погладить маленькую чёрно-белую собачку на кровати"
-        className={`group absolute right-[16%] bottom-[37%] z-20 flex h-[8%] w-[18%] cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[#1E1626] ${
+        aria-label="Погладить спящую собачку на пледе"
+        className={`group absolute right-[17%] bottom-[36%] z-[24] flex h-[10.5%] w-[21%] cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[#1E1626] ${
           debugFlags.highlightDoggyHitbox
             ? 'z-[35] border-2 border-dashed border-fuchsia-400 bg-fuchsia-500/25 shadow-[0_0_12px_rgba(232,121,249,0.75)]'
             : ''
@@ -89,12 +89,18 @@ export const MarinaRoomScene: React.FC<MarinaRoomSceneProps> = ({
             aria-hidden="true"
             className="pointer-events-none rounded bg-black/80 px-1 py-0.5 font-mono text-[8px] font-bold text-fuchsia-300"
           >
-            DOG 18×8%
+            DOG 21×10.5%
           </span>
         )}
         {dogBarking && (
-          <span className="zine-card-sm animate-sheet-up pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-2xl px-3 py-1 font-display text-xs font-extrabold text-[#1E1626] dark:text-[#FFF9F2]">
-            Гав! 🐾
+          <span
+            data-testid="doggy-snore-bubble"
+            className="ps1-window animate-sheet-up pointer-events-none absolute -top-10 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap px-2.5 py-1 font-pixel text-[9px] text-[#fdf2f8] shadow-[0_3px_10px_rgba(0,0,0,0.55)]"
+          >
+            <span aria-hidden="true" className="text-[#f472b6]">
+              ♥
+            </span>
+            <span>хррр 💤</span>
           </span>
         )}
         {!dogBarking && (

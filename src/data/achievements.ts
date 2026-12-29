@@ -1,6 +1,6 @@
 import {WARDROBE_ITEMS, type CaseId} from './stage2Content';
 import {FOOD_ITEMS} from './gameContent';
-import type {GameState} from '../game/gameLogic';
+import {PS2_STARTER_WARDROBE_IDS, type GameState} from '../game/gameLogic';
 
 export type AchievementTier = 'bronze' | 'silver' | 'gold' | 'platinum';
 
@@ -33,7 +33,10 @@ export type AchievementId =
   | 'first_legendary'
   | 'first_mythic'
   | 'postman_10'
-  | 'holiday_vibe';
+  | 'holiday_vibe'
+  | 'secret_first_easter_egg'
+  | 'pet_marina_dog'
+  | 'secret_teddy_bear';
 
 export interface AchievementDefinition {
   id: AchievementId;
@@ -49,6 +52,8 @@ export interface AchievementDefinition {
     caseId: CaseId;
     label: string;
   };
+  /** Секретный трофей — до открытия скрыт как ??? */
+  secret?: boolean;
 }
 
 export interface EvaluatedAchievement {
@@ -369,11 +374,51 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
     target: 1,
     coinReward: 100,
   },
+  {
+    id: 'secret_first_easter_egg',
+    title: 'Первая пасхалка 💌',
+    description: 'Перевернула полароид и нашла тайную записку от Кошкомальчика',
+    emoji: '💌',
+    tier: 'gold',
+    category: 'atmosphere',
+    target: 1,
+    coinReward: 150,
+    freeCaseReward: {
+      caseId: 'common_case',
+      label: '+1 Обычный кейс',
+    },
+    secret: true,
+  },
+  {
+    id: 'pet_marina_dog',
+    title: 'Тихий час 💤',
+    description: 'Погладила спящую собачку в комнате Марины, не разбудив зверя',
+    emoji: '🐶',
+    tier: 'bronze',
+    category: 'care',
+    target: 1,
+    coinReward: 50,
+    secret: true,
+  },
+  {
+    id: 'secret_teddy_bear',
+    title: 'Живой мишка 🧸',
+    description: 'Раскрыла тайну плюшевого мишки на кровати в комнате Кошкомальчика',
+    emoji: '🧸',
+    tier: 'gold',
+    category: 'atmosphere',
+    target: 1,
+    coinReward: 100,
+    secret: true,
+  },
 ];
 
+const STARTER_WARDROBE_SET = new Set<string>(PS2_STARTER_WARDROBE_IDS);
 const WARDROBE_ID_SET = new Set<string>(WARDROBE_ITEMS.map((item) => item.id));
 const LEGENDARY_ID_SET = new Set<string>(
-  WARDROBE_ITEMS.filter((i) => i.rarity === 'legendary').map((i) => i.id),
+  WARDROBE_ITEMS.filter((i) => i.rarity === 'legendary' && !STARTER_WARDROBE_SET.has(i.id)).map(
+    (i) => i.id,
+  ),
 );
 const MYTHIC_ID_SET = new Set<string>(
   WARDROBE_ITEMS.filter((i) => i.rarity === 'mythic').map((i) => i.id),
@@ -442,6 +487,12 @@ function getProgressForAchievement(id: AchievementId, state: GameState): number 
       return state.readDailyLetterDates.length;
     case 'holiday_vibe':
       return state.claimedHolidayIds.length;
+    case 'secret_first_easter_egg':
+      return flags.foundFirstEasterEgg ? 1 : 0;
+    case 'pet_marina_dog':
+      return flags.hasPettedDoggy || state.lastDogTapAt > 0 ? 1 : 0;
+    case 'secret_teddy_bear':
+      return state.teddyEasterEggFound ? 1 : 0;
   }
 }
 

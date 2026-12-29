@@ -1,6 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Lock, SlidersHorizontal} from 'lucide-react';
+import {Download, Lock, Share2, SlidersHorizontal} from 'lucide-react';
 import {ASSETS} from '../../config/assets';
+import {getGameDate} from '../../config/debug';
+import {pickOutfitEquipReaction} from '../../data/outfitReactions';
 import {
   WARDROBE_ITEMS,
   type Rarity,
@@ -9,11 +11,19 @@ import {
 } from '../../data/stage2Content';
 import type {EarringSide, EquippedItems, LayerCalibrationKey} from '../../game/gameLogic';
 import {useGameStore} from '../../store/useGameStore';
+import {
+  renderWardrobePolaroid,
+  type PolaroidPhotoResult,
+} from '../../utils/photoBoothRenderer';
 import {soundEngine} from '../../utils/soundEngine';
 import {AssetImage} from '../AssetImage';
 import {KittenCharacter} from '../KittenCharacter';
 import {March8TulipSpot} from '../March8TulipSpot';
-import {MythicClassifiedPreview, MythicItemThumbnail} from '../MythicVisuals';
+import {
+  ExtractedAccessoryThumb,
+  MythicClassifiedPreview,
+  MythicItemThumbnail,
+} from '../MythicVisuals';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
 
 interface WardrobeTabProps {
@@ -35,6 +45,9 @@ const RARITY_SLOT_BORDER: Record<Rarity, string> = {
   epic: 'ps1-rarity-epic',
   legendary: 'ps1-rarity-legendary',
   mythic: 'ps1-rarity-mythic',
+  event_newyear: 'ps1-rarity-event-newyear',
+  event_valentine: 'ps1-rarity-event-valentine',
+  event_march8: 'ps1-rarity-event-march8',
 };
 
 const RARITY_BADGE_META: Record<Rarity, {label: string; className: string}> = {
@@ -61,6 +74,18 @@ const RARITY_BADGE_META: Record<Rarity, {label: string; className: string}> = {
   mythic: {
     label: 'МИФИЧЕСКАЯ',
     className: 'border-[#fb7185]/90 bg-[#3a0b24] text-[#fde047]',
+  },
+  event_newyear: {
+    label: 'НОВЫЙ ГОД',
+    className: 'border-[#f5c451]/85 bg-[#0c2e24] text-[#fde68a]',
+  },
+  event_valentine: {
+    label: '14 ФЕВРАЛЯ',
+    className: 'border-[#ff4da6]/85 bg-[#3b0e2a] text-[#ff9ad5]',
+  },
+  event_march8: {
+    label: '8 МАРТА',
+    className: 'border-[#5de8c5]/85 bg-[#0d332d] text-[#66f2ce]',
   },
 };
 
@@ -108,9 +133,15 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
   const [podiumPulse, setPodiumPulse] = useState<boolean>(false);
   const [showCalibration, setShowCalibration] = useState<boolean>(false);
   const [selectedCalLayer, setSelectedCalLayer] = useState<LayerCalibrationKey>('top');
+  const [outfitReactionText, setOutfitReactionText] = useState<string | null>(null);
+  const [photoRendering, setPhotoRendering] = useState<boolean>(false);
+  const [photoResult, setPhotoResult] = useState<PolaroidPhotoResult | null>(null);
+  const [photoSaveNote, setPhotoSaveNote] = useState<string | null>(null);
 
   const pulseTimerRef = useRef<number | null>(null);
+  const pulseRafRef = useRef<number | null>(null);
   const saveModeTimerRef = useRef<number | null>(null);
+  const reactionTimerRef = useRef<number | null>(null);
 
   const sfx = state.preferences.soundEnabled;
   const ownedSet = useMemo(() => new Set(state.ownedItems), [state.ownedItems]);
@@ -120,7 +151,7 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
   }, [state.savedOutfits]);
 
   const hasThrasherRacingEquipped = state.equipped.top === 'thrasher_racing';
-  const hasCrossEarringsEquipped = state.equipped.ears === 'cross_earrings';
+  const hasEarringsEquipped = Boolean(state.equipped.ears);
 
   // Вкладка «АУРА» появляется ТОЛЬКО после того, как игрок выбил мифическую ауру (ноль спойлеров до дропа!)
   const hasUnlockedSpecial = useMemo(
@@ -152,16 +183,90 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
   useEffect(() => {
     return () => {
       if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+      if (pulseRafRef.current !== null) window.cancelAnimationFrame(pulseRafRef.current);
       if (saveModeTimerRef.current !== null) window.clearTimeout(saveModeTimerRef.current);
+      if (reactionTimerRef.current !== null) window.clearTimeout(reactionTimerRef.current);
     };
   }, []);
+
+  const flashOutfitReaction = (text: string | null) => {
+    if (!text) return;
+    setOutfitReactionText(text);
+    if (reactionTimerRef.current !== null) {
+      window.clearTimeout(reactionTimerRef.current);
+    }
+    reactionTimerRef.current = window.setTimeout(() => {
+      setOutfitReactionText(null);
+      reactionTimerRef.current = null;
+    }, 3600);
+  };
+
+  const handleOpenPhotoBooth = async () => {
+    if (photoRendering) return;
+    soundEngine.playUiConfirm(sfx);
+    setPhotoRendering(true);
+    setPhotoSaveNote(null);
+    try {
+      const result = await renderWardrobePolaroid({
+        equipped: state.equipped,
+        appearance: state.appearance,
+        calibration: state.layerCalibration,
+        gameDate: getGameDate(),
+        isFlippedBack: hasThrasherRacingEquipped && isFlippedBack,
+      });
+      setPhotoResult(result);
+    } catch {
+      setPhotoSaveNote('Не удалось сделать снимок, попробуй ещё раз');
+    } finally {
+      setPhotoRendering(false);
+    }
+  };
+
+  const handleSavePolaroidPng = async () => {
+    if (!photoResult) return;
+    soundEngine.playUiConfirm(sfx);
+    // 1. iOS Safari / мобильный системный Share Sheet с PNG-файлом
+    if (
+      photoResult.blob &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof File !== 'undefined'
+    ) {
+      try {
+        const file = new File([photoResult.blob], photoResult.filename, {type: 'image/png'});
+        if (!navigator.canShare || navigator.canShare({files: [file]})) {
+          await navigator.share({
+            title: 'Муррград 99',
+            text: 'Мой котёнок из Муррграда 📸💜',
+            files: [file],
+          });
+          setPhotoSaveNote('Готово! Снимок передан в Фото ✨');
+          return;
+        }
+      } catch (err) {
+        if ((err as {name?: string})?.name === 'AbortError') return;
+      }
+    }
+    // 2. Классическое скачивание PNG (Desktop / Android / iOS fallback)
+    const link = document.createElement('a');
+    link.href = photoResult.dataUrl;
+    link.download = photoResult.filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setPhotoSaveNote('PNG сохранён! На iPhone также можно зажать фото → «Сохранить» 💜');
+  };
 
   const triggerPodiumPulse = () => {
     setPodiumPulse(false);
     if (pulseTimerRef.current !== null) {
       window.clearTimeout(pulseTimerRef.current);
     }
-    window.requestAnimationFrame(() => {
+    if (pulseRafRef.current !== null) {
+      window.cancelAnimationFrame(pulseRafRef.current);
+    }
+    pulseRafRef.current = window.requestAnimationFrame(() => {
+      pulseRafRef.current = null;
       setPodiumPulse(true);
       pulseTimerRef.current = window.setTimeout(() => {
         setPodiumPulse(false);
@@ -221,6 +326,7 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
     const nowEquipped = toggleEquipItem(item.id, item.slot);
     if (nowEquipped) {
       soundEngine.playUiConfirm(sfx);
+      flashOutfitReaction(pickOutfitEquipReaction(item.id));
     } else {
       soundEngine.playUiTick(sfx);
     }
@@ -331,10 +437,11 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
         aria-label="Сцена подиума примерочной"
         className="relative h-[45%] min-h-[246px] max-h-[320px] w-full shrink-0 overflow-hidden border-b-2 border-[#090410] bg-[#12091f]"
       >
-        {/* Фон 3D-примерочной `wardrobe-stage-ps1.png` */}
+        {/* Фон 3D-примерочной `wardrobe-stage-ps1.webp` */}
         <img
           src={ASSETS.wardrobe.stageBg}
           alt="3D-подиум примерочной Муррграда"
+          decoding="async"
           draggable={false}
           referrerPolicy="no-referrer"
           className="pointer-events-none h-full w-full object-cover object-[50%_60%] select-none"
@@ -397,6 +504,18 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
             <Ps1Screws inset="tight" />
             <span aria-hidden="true">↺</span>
             <span>СНЯТЬ</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="wardrobe-photo-btn"
+            disabled={photoRendering}
+            onClick={() => void handleOpenPhotoBooth()}
+            className="ps1-module relative flex min-h-[32px] items-center justify-center gap-1 border-[#f0abfc]/70 px-1.5 py-1 font-pixel-body text-[10.5px] leading-none font-bold text-[#fde68a] uppercase active:translate-y-[1px] disabled:opacity-60"
+          >
+            <Ps1Screws inset="tight" />
+            <span aria-hidden="true">📸</span>
+            <span>{photoRendering ? '...' : 'ФОТО'}</span>
           </button>
 
           {hasThrasherRacingEquipped && (
@@ -489,6 +608,17 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
             <span>СОХР</span>
           </button>
         </div>
+
+        {/* Живая реплика-реакция котёнка на только что надетую шмотку */}
+        {outfitReactionText && (
+          <div
+            data-testid="wardrobe-outfit-reaction"
+            role="status"
+            className="ps1-window animate-sheet-up pointer-events-none absolute bottom-2 left-1/2 z-30 max-w-[88%] -translate-x-1/2 px-2.5 py-1.5 text-center font-pixel-body text-[11px] leading-snug font-bold text-[#faf5ff] shadow-[0_4px_14px_rgba(0,0,0,0.7)]"
+          >
+            {outfitReactionText}
+          </div>
+        )}
 
         {/* Спрятанный весенний тюльпан квеста 8 Марта в правом нижнем углу 3D-подиума */}
         <March8TulipSpot tulipId="wardrobe_podium" className="right-2.5 bottom-2 z-30" sizeClass="h-10 w-10" />
@@ -639,7 +769,7 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
               </span>
 
               <div className="flex shrink-0 items-center gap-1.5">
-                {activeCategory === 'ears' && hasCrossEarringsEquipped && isInfoItemOwned && (
+                {activeCategory === 'ears' && hasEarringsEquipped && isInfoItemOwned && (
                   <div className="ps1-lcd inline-flex items-center gap-0.5 p-0.5">
                     {EARRING_SIDE_OPTIONS.map((opt) => {
                       const active = (state.appearance.earringSide ?? 'both') === opt.id;
@@ -671,9 +801,15 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
                   </span>
                 ) : (
                   <span className="font-pixel-body text-[11px] leading-none font-bold whitespace-nowrap text-[#f0abfc]">
-                    {infoItem.rarity === 'legendary'
-                      ? '🔒 Легендарный кейс'
-                      : '🔒 Выпадает из кейсов'}
+                    {infoItem.rarity === 'event_newyear'
+                      ? '🔒 Ивент «Новый год»'
+                      : infoItem.rarity === 'event_valentine'
+                        ? '🔒 Ивент «14 Февраля»'
+                        : infoItem.rarity === 'event_march8'
+                          ? '🔒 Ивент «8 Марта»'
+                          : infoItem.rarity === 'legendary'
+                            ? '🔒 Легендарный кейс'
+                            : '🔒 Выпадает из кейсов'}
                   </span>
                 )}
               </div>
@@ -735,6 +871,18 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
                 >
                   {isMythicUnlocked ? (
                     <MythicItemThumbnail itemId={item.id} size="sm" />
+                  ) : (item.previewMode === 'head' || item.previewMode === 'ears') &&
+                    item.assetPath ? (
+                    <ExtractedAccessoryThumb
+                      src={item.assetPath}
+                      mode={item.previewMode}
+                      alt={item.name}
+                      className={`h-[88%] w-[88%] object-contain ${
+                        isOwned
+                          ? 'drop-shadow-[0_2px_3px_rgba(0,0,0,0.65)]'
+                          : 'grayscale brightness-50 opacity-75'
+                      }`}
+                    />
                   ) : (
                     <AssetImage
                       src={item.assetPath}
@@ -827,6 +975,87 @@ export const WardrobeTab: React.FC<WardrobeTabProps> = () => {
           )}
         </div>
       </section>
+
+      {/* Модальное окно PS1-Фотобудки с готовым Полароидом «Муррград 99» */}
+      {photoResult && (
+        <div
+          data-testid="wardrobe-photo-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="PS1 Фотобудка Муррград 99"
+          onClick={() => {
+            soundEngine.playUiBack(sfx);
+            setPhotoResult(null);
+          }}
+          className="absolute inset-0 z-50 flex items-center justify-center bg-[#090412]/90 px-4 pt-[max(16px,var(--safe-top))] pb-[max(20px,var(--safe-bottom))]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ps1-window animate-sheet-up relative flex w-full max-w-[330px] flex-col items-center p-3"
+          >
+            <Ps1Screws inset="normal" />
+            <div className="ps1-titlebar mb-2.5 flex w-full items-center justify-between px-2.5 py-1.5">
+              <span className="font-pixel text-[8.5px] text-[#fde68a] uppercase">
+                📸 PS1 ФОТОБУДКА
+              </span>
+              <button
+                type="button"
+                data-testid="wardrobe-photo-close-btn"
+                onClick={() => {
+                  soundEngine.playUiBack(sfx);
+                  setPhotoResult(null);
+                }}
+                aria-label="Закрыть фотобудку"
+                className="ps1-btn flex h-7 w-7 items-center justify-center text-white"
+              >
+                <PixelIcon name="close" className="h-3 w-3" />
+              </button>
+            </div>
+
+            <div className="ps1-lcd w-full overflow-hidden p-2">
+              <img
+                src={photoResult.dataUrl}
+                alt="Полароид Муррград 99"
+                data-testid="wardrobe-polaroid-preview"
+                className="mx-auto max-h-[340px] w-auto rounded-[2px] object-contain shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+              />
+            </div>
+
+            {photoSaveNote && (
+              <p className="mt-2 text-center font-pixel-body text-[11px] leading-snug font-bold text-[#86efac]">
+                {photoSaveNote}
+              </p>
+            )}
+
+            <div className="mt-3 flex w-full gap-2">
+              <button
+                type="button"
+                data-testid="wardrobe-photo-save-btn"
+                onClick={() => void handleSavePolaroidPng()}
+                className="ps1-btn-primary flex min-h-[42px] flex-1 items-center justify-center gap-1.5 px-3 py-2 font-pixel-body text-[12px] font-bold text-white uppercase"
+              >
+                <Ps1Screws inset="tight" />
+                {typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
+                  <Share2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <Download className="h-4 w-4 shrink-0" />
+                )}
+                <span>СОХРАНИТЬ PNG</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiBack(sfx);
+                  setPhotoResult(null);
+                }}
+                className="ps1-btn flex min-h-[42px] items-center justify-center px-3 py-2 font-pixel-body text-[11.5px] font-bold text-[#e9d5ff] uppercase"
+              >
+                ЗАКРЫТЬ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

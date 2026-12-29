@@ -43,6 +43,7 @@ export const AssetImage: React.FC<AssetImageProps> = ({src, alt, className, fall
     <img
       src={src}
       alt={alt}
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       onError={() => setFailed(true)}

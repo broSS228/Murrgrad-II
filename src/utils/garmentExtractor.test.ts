@@ -5,11 +5,16 @@ import {
   buildGarmentCacheKey,
   buildPixelEyelidBuffer,
   EYELID_REGIONS,
+  fillInteriorMaskHoles,
   HAPPY_EYELASH_OFFSETS,
   hexToRgb,
+  isInsideEarAccessoryZone,
+  isInsideHeadAccessoryZone,
+  isWarmGingerEarFur,
   removeIsolatedArtifactPixels,
   rgbDiff,
   shouldEraseGarmentPixel,
+  shouldKeepAccessoryPixel,
   shouldSkipFurRecolorPixel,
   tintFurPixel,
 } from './garmentExtractor';
@@ -296,3 +301,75 @@ test('shouldSkipFurRecolorPixel protects eyes, pink nose, and pink inner ears wh
 test('tintFurPixel applies 65% multiply blend accurately', () => {
   assert.deepEqual(tintFurPixel(255, 255, 255, 192, 132, 252, 0.65), [214, 175, 253]);
 });
+
+test('head & ear accessory extraction masks strictly isolate headpieces and earrings without body/face fur leaks', () => {
+  // Head accessory zone: top of head & crown above eyes (ny <= 0.25) is inside; eyes/torso are outside
+  assert.equal(isInsideHeadAccessoryZone(0.5, 0.08), true);
+  assert.equal(isInsideHeadAccessoryZone(0.35, 0.22), true);
+  assert.equal(isInsideHeadAccessoryZone(0.5, 0.34), false);
+  assert.equal(isInsideHeadAccessoryZone(0.5, 0.6), false);
+
+  // Ear accessory zone: left/right outer ear rims inside (nx 0.14..0.38 or 0.62..0.86, ny 0.14..0.41)
+  assert.equal(isInsideEarAccessoryZone(0.24, 0.26, 'both'), true);
+  assert.equal(isInsideEarAccessoryZone(0.76, 0.26, 'both'), true);
+  assert.equal(isInsideEarAccessoryZone(0.24, 0.26, 'left'), true);
+  assert.equal(isInsideEarAccessoryZone(0.76, 0.26, 'left'), false);
+  assert.equal(isInsideEarAccessoryZone(0.76, 0.26, 'right'), true);
+  assert.equal(isInsideEarAccessoryZone(0.24, 0.26, 'right'), false);
+  // Center face & torso are never in ear zone
+  assert.equal(isInsideEarAccessoryZone(0.5, 0.26, 'both'), false);
+  assert.equal(isInsideEarAccessoryZone(0.24, 0.65, 'both'), false);
+
+  // Pixel filter: keeps opaque pixels with clear diff or overhanging transparent base; erases matching fur
+  assert.equal(shouldKeepAccessoryPixel(255, 0, false, 48), true);
+  assert.equal(shouldKeepAccessoryPixel(255, 85, true, 48), true);
+  assert.equal(shouldKeepAccessoryPixel(255, 14, true, 48), false);
+  assert.equal(shouldKeepAccessoryPixel(10, 99, false, 48), false);
+
+  // Ginger ear-rim fur rejected while metallic silver, crimson hearts, and violet stars are preserved
+  assert.equal(isWarmGingerEarFur(205, 136, 78), true);
+  assert.equal(isWarmGingerEarFur(135, 84, 52), true);
+  assert.equal(isWarmGingerEarFur(212, 214, 222), false); // silver cross/star
+  assert.equal(isWarmGingerEarFur(220, 38, 92), false); // crimson heart
+  assert.equal(isWarmGingerEarFur(168, 96, 232), false); // violet star crystal
+});
+
+test('fillInteriorMaskHoles fills enclosed pale holes inside accessories while preserving exterior transparency', () => {
+  const w = 7;
+  const h = 7;
+  const pixels = new Uint8ClampedArray(w * h * 4);
+  const source = new Uint8ClampedArray(w * h * 4);
+
+  // Build an opaque 5x5 ring from (1,1)..(5,5) with a 3x3 enclosed hole at (2,2)..(4,4)
+  for (let y = 1; y <= 5; y++) {
+    for (let x = 1; x <= 5; x++) {
+      const idx = (y * w + x) * 4;
+      source[idx] = 248;
+      source[idx + 1] = 240;
+      source[idx + 2] = 245;
+      source[idx + 3] = 255;
+
+      const isBorder = x === 1 || x === 5 || y === 1 || y === 5;
+      if (isBorder) {
+        pixels[idx] = 210;
+        pixels[idx + 1] = 40;
+        pixels[idx + 2] = 90;
+        pixels[idx + 3] = 255;
+      }
+    }
+  }
+
+  fillInteriorMaskHoles(pixels, source, w, h, 24);
+
+  // Center enclosed hole (3,3) MUST be filled from sourcePixels!
+  const centerIdx = (3 * w + 3) * 4;
+  assert.equal(pixels[centerIdx + 3], 255);
+  assert.equal(pixels[centerIdx], 248);
+  assert.equal(pixels[centerIdx + 1], 240);
+  assert.equal(pixels[centerIdx + 2], 245);
+
+  // Exterior background pixel (0,0) MUST stay transparent!
+  assert.equal(pixels[3], 0);
+  assert.equal(pixels[(6 * w + 6) * 4 + 3], 0);
+});
+

@@ -1,62 +1,26 @@
 import {ASSETS, type ItemAssetId} from '../config/assets';
 
-export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+export type Rarity =
+  | 'common'
+  | 'uncommon'
+  | 'rare'
+  | 'epic'
+  | 'legendary'
+  | 'mythic'
+  | 'event_newyear'
+  | 'event_valentine'
+  | 'event_march8';
+
 export type WardrobeSlot = 'top' | 'neck' | 'ears' | 'face' | 'head' | 'special';
 export type CaseId = 'common_case' | 'legendary_case';
 export type LootKind = 'wardrobe' | 'decor' | 'food_pack' | 'coupon';
-export type MythicVisualId = 'mythic_ps1_halo' | 'mythic_prism_aura' | 'mythic_cyber_crown';
+export type MythicVisualId =
+  | 'mythic_ps1_halo'
+  | 'mythic_prism_aura'
+  | 'mythic_cyber_crown'
+  | 'mythic_holo_crystal';
 export type EventVisualId = 'valentine_heart_headband' | 'march8_flower_crown';
-
-const VALENTINE_HEADBAND_PREVIEW_SVG =
-  "data:image/svg+xml;utf8," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 24" shape-rendering="crispEdges">' +
-      '<rect x="6" y="13" width="20" height="3" fill="#ff4da6"/>' +
-      '<rect x="4" y="15" width="4" height="5" fill="#d9267a"/>' +
-      '<rect x="24" y="15" width="4" height="5" fill="#d9267a"/>' +
-      '<rect x="8" y="12" width="16" height="2" fill="#ff9ad5"/>' +
-      '<rect x="10" y="9" width="2" height="4" fill="#ffd1eb"/>' +
-      '<rect x="20" y="9" width="2" height="4" fill="#ffd1eb"/>' +
-      '<rect x="6" y="3" width="3" height="2" fill="#ff4da6"/>' +
-      '<rect x="11" y="3" width="3" height="2" fill="#ff4da6"/>' +
-      '<rect x="5" y="5" width="10" height="3" fill="#ff69b4"/>' +
-      '<rect x="7" y="8" width="6" height="2" fill="#ff4da6"/>' +
-      '<rect x="9" y="10" width="2" height="1" fill="#d9267a"/>' +
-      '<rect x="7" y="4" width="2" height="1" fill="#ffd1eb"/>' +
-      '<rect x="18" y="3" width="3" height="2" fill="#ff4da6"/>' +
-      '<rect x="23" y="3" width="3" height="2" fill="#ff4da6"/>' +
-      '<rect x="17" y="5" width="10" height="3" fill="#ff69b4"/>' +
-      '<rect x="19" y="8" width="6" height="2" fill="#ff4da6"/>' +
-      '<rect x="21" y="10" width="2" height="1" fill="#d9267a"/>' +
-      '<rect x="19" y="4" width="2" height="1" fill="#ffd1eb"/>' +
-    '</svg>',
-  );
-
-const MARCH8_FLOWER_CROWN_PREVIEW_SVG =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 22" shape-rendering="crispEdges">' +
-      '<rect x="3" y="11" width="30" height="4" fill="#134e4a"/>' +
-      '<rect x="5" y="10" width="26" height="4" fill="#2dd4bf"/>' +
-      '<rect x="7" y="12" width="22" height="2" fill="#5de8c5"/>' +
-      '<rect x="2" y="12" width="4" height="3" fill="#34d399"/>' +
-      '<rect x="30" y="12" width="4" height="3" fill="#34d399"/>' +
-      '<rect x="5" y="6" width="6" height="5" fill="#ff6aa9"/>' +
-      '<rect x="6" y="5" width="2" height="2" fill="#ffd1e6"/>' +
-      '<rect x="9" y="5" width="2" height="2" fill="#ff8fb8"/>' +
-      '<rect x="15" y="4" width="6" height="6" fill="#ff4d94"/>' +
-      '<rect x="16" y="3" width="2" height="2" fill="#ffe4f0"/>' +
-      '<rect x="19" y="3" width="2" height="2" fill="#ff8fb8"/>' +
-      '<rect x="17" y="6" width="2" height="2" fill="#fde047"/>' +
-      '<rect x="25" y="6" width="6" height="5" fill="#ff6aa9"/>' +
-      '<rect x="26" y="5" width="2" height="2" fill="#ffd1e6"/>' +
-      '<rect x="29" y="5" width="2" height="2" fill="#ff8fb8"/>' +
-      '<rect x="11" y="8" width="4" height="4" fill="#ffffff"/>' +
-      '<rect x="12" y="9" width="2" height="2" fill="#fde047"/>' +
-      '<rect x="21" y="8" width="4" height="4" fill="#ffffff"/>' +
-      '<rect x="22" y="9" width="2" height="2" fill="#fde047"/>' +
-    '</svg>',
-  );
+export type SpritePreviewMode = 'torso' | 'head' | 'ears' | 'aura';
 
 export interface RarityMeta {
   id: Rarity;
@@ -67,8 +31,12 @@ export interface RarityMeta {
   bgClass: string;
   textClass: string;
   glowShadow: string;
+  isEvent?: boolean;
 }
 
+/**
+ * Редкости, участвующие в ролле кейсов (ивентовые редкости НИКОГДА не падают из кейсов).
+ */
 export const RARITY_ORDER: readonly Rarity[] = [
   'common',
   'uncommon',
@@ -78,11 +46,19 @@ export const RARITY_ORDER: readonly Rarity[] = [
   'mythic',
 ];
 
+export function isEventRarity(rarity: Rarity): boolean {
+  return (
+    rarity === 'event_newyear' ||
+    rarity === 'event_valentine' ||
+    rarity === 'event_march8'
+  );
+}
+
 export const RARITY_META: Record<Rarity, RarityMeta> = {
   common: {
     id: 'common',
     label: 'Обычный',
-    baseWeight: 58,
+    baseWeight: 40,
     color: '#94a3b8',
     borderClass: 'border-slate-300/80 dark:border-slate-400/50',
     bgClass: 'from-slate-200/85 to-sky-100/80 dark:from-slate-800/85 dark:to-slate-900/90',
@@ -92,7 +68,7 @@ export const RARITY_META: Record<Rarity, RarityMeta> = {
   uncommon: {
     id: 'uncommon',
     label: 'Необычный',
-    baseWeight: 27,
+    baseWeight: 0,
     color: '#34d399',
     borderClass: 'border-emerald-400/85 dark:border-emerald-400/75',
     bgClass: 'from-emerald-100/90 to-teal-100/85 dark:from-emerald-950/90 dark:to-teal-950/90',
@@ -102,7 +78,7 @@ export const RARITY_META: Record<Rarity, RarityMeta> = {
   rare: {
     id: 'rare',
     label: 'Редкий',
-    baseWeight: 12,
+    baseWeight: 32,
     color: '#3b82f6',
     borderClass: 'border-blue-400/80 dark:border-blue-400/70',
     bgClass: 'from-blue-100/90 to-sky-100/85 dark:from-blue-950/90 dark:to-indigo-950/90',
@@ -112,7 +88,7 @@ export const RARITY_META: Record<Rarity, RarityMeta> = {
   epic: {
     id: 'epic',
     label: 'Эпический',
-    baseWeight: 3,
+    baseWeight: 19,
     color: '#a855f7',
     borderClass: 'border-purple-400/90 dark:border-fuchsia-400/80',
     bgClass: 'from-purple-100/90 to-fuchsia-100/85 dark:from-purple-950/90 dark:to-fuchsia-950/90',
@@ -122,7 +98,7 @@ export const RARITY_META: Record<Rarity, RarityMeta> = {
   legendary: {
     id: 'legendary',
     label: 'Легендарный',
-    baseWeight: 3.5,
+    baseWeight: 6,
     color: '#f59e0b',
     borderClass: 'border-amber-400 dark:border-amber-300',
     bgClass: 'from-amber-100/95 to-yellow-100/90 dark:from-amber-950/90 dark:to-yellow-950/85',
@@ -132,12 +108,45 @@ export const RARITY_META: Record<Rarity, RarityMeta> = {
   mythic: {
     id: 'mythic',
     label: 'Мифический',
-    baseWeight: 1.0,
+    baseWeight: 3,
     color: '#fb7185',
     borderClass: 'border-rose-400 dark:border-amber-300',
     bgClass: 'from-rose-950/95 via-fuchsia-950/90 to-amber-950/90',
     textClass: 'text-rose-200 dark:text-amber-200',
     glowShadow: '0 0 38px rgba(251, 113, 133, 0.85)',
+  },
+  event_newyear: {
+    id: 'event_newyear',
+    label: 'НОВЫЙ ГОД',
+    baseWeight: 0,
+    color: '#f5c451',
+    borderClass: 'border-emerald-400 dark:border-amber-300',
+    bgClass: 'from-emerald-950/95 via-teal-950/90 to-amber-950/90',
+    textClass: 'text-amber-200',
+    glowShadow: '0 0 28px rgba(245, 196, 81, 0.72)',
+    isEvent: true,
+  },
+  event_valentine: {
+    id: 'event_valentine',
+    label: '14 ФЕВРАЛЯ',
+    baseWeight: 0,
+    color: '#ff4da6',
+    borderClass: 'border-pink-400 dark:border-rose-400',
+    bgClass: 'from-rose-950/95 via-pink-950/90 to-fuchsia-950/90',
+    textClass: 'text-pink-200',
+    glowShadow: '0 0 28px rgba(255, 77, 166, 0.75)',
+    isEvent: true,
+  },
+  event_march8: {
+    id: 'event_march8',
+    label: '8 МАРТА',
+    baseWeight: 0,
+    color: '#5de8c5',
+    borderClass: 'border-teal-300 dark:border-pink-300',
+    bgClass: 'from-teal-950/95 via-emerald-950/90 to-pink-950/90',
+    textClass: 'text-teal-200',
+    glowShadow: '0 0 28px rgba(93, 232, 197, 0.72)',
+    isEvent: true,
   },
 };
 
@@ -159,15 +168,19 @@ export interface WardrobeItem {
   emoji: string;
   assetPath: string;
   backAssetPath?: string;
-  /** Кроп на торс для превью полных 3D-моделей `cat-*.png` в квадратных карточках */
+  /** Условная каталожная стоимость в монетах */
+  price?: number;
+  /** Кроп на торс для превью полных 3D-моделей `cat-*.webp` / `outfit-*.webp` в квадратных карточках */
   isTorsoPreview?: boolean;
+  /** Режим превью 3D-спрайта для карточек Шкафа и рулетки */
+  previewMode?: SpritePreviewMode;
   /** Полный сет с брюками/джинсами/юбкой (покрывает лапки до щиколоток) */
   coversLegs?: boolean;
   /** Короткие рукава (открывают предплечья базового окраса котёнка) */
   shortSleeves?: boolean;
   /** Покрывает ступни (например, пушистые тапки-уточки до низа кадра) */
   coversFeet?: boolean;
-  /** Чисто программный Canvas/CSS-визуал для Мифических предметов (без PNG) */
+  /** Флаг секретного Мифического предмета (скрывается в ??? до выпадения) */
   isMythicVisual?: boolean;
   /** Эксклюзивный ивентовый предмет (не падает из обычных/легендарных кейсов) */
   isEventVisual?: boolean;
@@ -193,12 +206,17 @@ export interface FoodPackItem {
   moodBonus: number;
 }
 
+export type PersonalCouponKey = 'dodo' | 'marmalade' | 'massage';
+
 export interface CouponTemplate {
   id: string;
+  couponKey: PersonalCouponKey;
   title: string;
   description: string;
-  rarity: Exclude<Rarity, 'common'>;
+  rarity: Exclude<Rarity, 'common' | 'event_newyear' | 'event_valentine' | 'event_march8'>;
   emoji: string;
+  /** Отображаемый базовый шанс выпадения в процентах (0.03 / 0.12 / 1) */
+  baseChancePercent: number;
   isPlatinumMythic?: boolean;
 }
 
@@ -211,6 +229,7 @@ export interface CaseLootEntry {
   emoji: string;
   assetPath?: string;
   isTorsoPreview?: boolean;
+  previewMode?: SpritePreviewMode;
   isMythicVisual?: boolean;
   slot?: WardrobeSlot;
   bonusCoins?: number;
@@ -234,7 +253,9 @@ export const MYTHIC_ITEM_IDS = new Set<string>([
   'mythic_ps1_halo',
   'mythic_prism_aura',
   'mythic_cyber_crown',
-  'mythic_platinum_coupon',
+  'mythic_holo_crystal',
+  'graduation_dress',
+  'coupon_dodo_pizza',
 ]);
 
 export function isMythicItemId(id: string): boolean {
@@ -252,19 +273,54 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     emoji: '🩷',
     assetPath: ASSETS.items.pink_sweater,
     isTorsoPreview: true,
+    previewMode: 'torso',
   },
   {
-    id: 'grey_longsleeve',
-    name: 'Серый полосатый лонгслив',
-    description: 'Уютный серый лонгслив в полоску на каждый день в стиле конца 90-х.',
+    id: 'outfit_grunge_stripe',
+    name: 'Гранж-свитер',
+    description: 'Вязаный красно-чёрный полосатый гранж-свитер из эпохи кассетных плееров 90-х.',
     slot: 'top',
     rarity: 'common',
-    emoji: '👕',
-    assetPath: ASSETS.items.grey_longsleeve,
+    price: 90,
+    emoji: '🧶',
+    assetPath: ASSETS.items.outfit_grunge_stripe,
     isTorsoPreview: true,
-    shortSleeves: false,
-    coversLegs: false,
-    coversFeet: false,
+    previewMode: 'torso',
+  },
+  {
+    id: 'outfit_cow_cardigan',
+    name: 'Кардиган Коровка',
+    description: 'Уютный кремовый вязаный кардиган на пуговках с милым коровьим принтом.',
+    slot: 'top',
+    rarity: 'common',
+    price: 100,
+    emoji: '🐄',
+    assetPath: ASSETS.items.outfit_cow_cardigan,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'outfit_frog_hoodie',
+    name: 'Худи Квак',
+    description: 'Мятно-пастельное плюшевое худи с пиксельной лягушкой на груди и шнурками.',
+    slot: 'top',
+    rarity: 'common',
+    price: 110,
+    emoji: '🐸',
+    assetPath: ASSETS.items.outfit_frog_hoodie,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'plaid_flannel',
+    name: 'Клетчатая фланель',
+    description: 'Красно-чёрная клетчатая рубашка поверх винтажной футболки.',
+    slot: 'top',
+    rarity: 'common',
+    emoji: '🎸',
+    assetPath: ASSETS.items.plaid_flannel,
+    isTorsoPreview: true,
+    previewMode: 'torso',
   },
   {
     id: 'pendant_cord_stone',
@@ -275,13 +331,21 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     emoji: '🪨',
     assetPath: ASSETS.items.pendant_cord_stone,
   },
-  // --- Необычные (uncommon) ---
+  {
+    id: 'pendant_bee',
+    name: 'Серебряная подвеска-пчёлка',
+    description: 'Изящная тонкая цепочка с блестящей серебряной подвеской-пчёлкой.',
+    slot: 'neck',
+    rarity: 'common',
+    emoji: '🐝',
+    assetPath: ASSETS.items.pendant_bee,
+  },
   {
     id: 'winter_beanie',
     name: 'Зимняя шапка из Муррграда',
     description: 'Тёплая 3D вязаная шапочка с пушистым помпоном и серебряной звёздочкой.',
     slot: 'head',
-    rarity: 'uncommon',
+    rarity: 'common',
     emoji: '🧶',
     assetPath: ASSETS.items.winter_beanie,
   },
@@ -290,52 +354,108 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     name: 'Чёрная кепка назад',
     description: 'Стильная ретро PS1-кепка козырьком назад — идеально сидит между ушек.',
     slot: 'head',
-    rarity: 'uncommon',
+    rarity: 'common',
     emoji: '🧢',
     assetPath: ASSETS.items.black_cap,
-  },
-  {
-    id: 'plaid_flannel',
-    name: 'Клетчатая фланель',
-    description: 'Красно-чёрная клетчатая рубашка поверх винтажной футболки.',
-    slot: 'top',
-    rarity: 'uncommon',
-    emoji: '🎸',
-    assetPath: ASSETS.items.plaid_flannel,
-    isTorsoPreview: true,
-  },
-  {
-    id: 'russia_tee',
-    name: 'Футболка РОССИЯ',
-    description: 'Культовая футболка с коротким рукавом и принтом РОССИЯ.',
-    slot: 'top',
-    rarity: 'uncommon',
-    emoji: '🔥',
-    assetPath: ASSETS.items.russia_tee,
-    isTorsoPreview: true,
-    shortSleeves: true,
-    coversLegs: false,
-    coversFeet: false,
   },
   {
     id: 'glasses_round_red',
     name: 'Красные круглые ретро-очки',
     description: 'Винтажные круглые очки с рубиновыми стёклами в духе конца 90-х.',
     slot: 'face',
-    rarity: 'uncommon',
+    rarity: 'common',
     emoji: '🔴',
     assetPath: ASSETS.items.glasses_round_red,
   },
   {
-    id: 'pendant_bee',
-    name: 'Серебряная подвеска-пчёлка',
-    description: 'Изящная тонкая цепочка с блестящей серебряной подвеской-пчёлкой.',
-    slot: 'neck',
-    rarity: 'uncommon',
-    emoji: '🐝',
-    assetPath: ASSETS.items.pendant_bee,
+    id: 'acc_earrings_cross',
+    name: 'Серьги Крестики Y2K',
+    description: 'Серебряные 3D-кольца с подвесками-крестиками на оба ушка.',
+    slot: 'ears',
+    rarity: 'common',
+    price: 95,
+    emoji: '✝️',
+    assetPath: ASSETS.items.acc_earrings_cross,
+    previewMode: 'ears',
   },
+
   // --- Редкие (rare) ---
+  {
+    id: 'outfit_zip_star',
+    name: 'Зипка Кибер-Звезда',
+    description: 'Чёрная оверсайз-зипка на металлической молнии с белыми кибер-звёздами на груди и рукавах.',
+    slot: 'top',
+    rarity: 'rare',
+    price: 160,
+    emoji: '⭐',
+    assetPath: ASSETS.items.outfit_zip_star,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'outfit_varsity_star',
+    name: 'Бомбер 90-х',
+    description: 'Винтажный сине-кремовый университетский бомбер с золотой пиксельной звездой.',
+    slot: 'top',
+    rarity: 'rare',
+    price: 170,
+    emoji: '🧥',
+    assetPath: ASSETS.items.outfit_varsity_star,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'outfit_plaid_pajama',
+    name: 'Пижама Клетка',
+    description: 'Домашний уютный сет: белая майка на бретелях и мягкие красно-чёрные клетчатые штаны.',
+    slot: 'top',
+    rarity: 'rare',
+    price: 180,
+    emoji: '🛌',
+    assetPath: ASSETS.items.outfit_plaid_pajama,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    coversLegs: true,
+    shortSleeves: true,
+    coversFeet: false,
+  },
+  {
+    id: 'y2k_street_set',
+    name: 'Y2K Стритвир + Джинсы',
+    description: 'Полный сет: объёмное гранж-худи и широкие джинсы с цепью!',
+    slot: 'top',
+    rarity: 'rare',
+    emoji: '⭐',
+    assetPath: ASSETS.items.y2k_street_set,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    coversLegs: true,
+  },
+  {
+    id: 'black_zip_hoodie',
+    name: 'Чёрная Y2K-зипка',
+    description: 'Объёмная уличная зипка на молнии со звёздами на рукавах.',
+    slot: 'top',
+    rarity: 'rare',
+    emoji: '🧥',
+    assetPath: ASSETS.items.black_zip_hoodie,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'striped_outfit',
+    name: 'Полосатый топ + Брюки',
+    description: 'Стильный летний сет с полосатым топом и свободными брюками.',
+    slot: 'top',
+    rarity: 'rare',
+    emoji: '🦓',
+    assetPath: ASSETS.items.striped_outfit,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: true,
+    coversLegs: true,
+    coversFeet: false,
+  },
   {
     id: 'heart_choker',
     name: 'Чокер с сердечком',
@@ -355,29 +475,6 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     assetPath: ASSETS.items.y2k_glasses,
   },
   {
-    id: 'black_zip_hoodie',
-    name: 'Чёрная Y2K-зипка',
-    description: 'Объёмная уличная зипка на молнии со звёздами на рукавах.',
-    slot: 'top',
-    rarity: 'rare',
-    emoji: '🧥',
-    assetPath: ASSETS.items.black_zip_hoodie,
-    isTorsoPreview: true,
-  },
-  {
-    id: 'striped_outfit',
-    name: 'Полосатый топ + Брюки',
-    description: 'Стильный летний сет с полосатым топом и свободными брюками.',
-    slot: 'top',
-    rarity: 'rare',
-    emoji: '🦓',
-    assetPath: ASSETS.items.striped_outfit,
-    isTorsoPreview: true,
-    shortSleeves: true,
-    coversLegs: true,
-    coversFeet: false,
-  },
-  {
     id: 'glasses_square_black',
     name: 'Чёрные квадратные очки',
     description: 'Стильные оверсайз-очки в массивной чёрной квадратной оправе.',
@@ -386,17 +483,100 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     emoji: '⬛',
     assetPath: ASSETS.items.glasses_square_black,
   },
+  {
+    id: 'acc_earrings_hearts',
+    name: 'Серьги Сердца',
+    description: 'Гранёные рубиновые 3D-сердечки на тонких серебряных цепочках.',
+    slot: 'ears',
+    rarity: 'rare',
+    price: 175,
+    emoji: '💖',
+    assetPath: ASSETS.items.acc_earrings_hearts,
+    previewMode: 'ears',
+  },
+
   // --- Эпические (epic) ---
   {
-    id: 'thrasher_racing',
-    name: 'Бордовый Thrasher Racing',
-    description: 'Лоу-поли PS2 свитшот Thrasher Racing с объёмным принтом спереди и на спине!',
+    id: 'outfit_acab_tee',
+    name: 'Футболка ACAB',
+    description: 'Дерзкая чёрная футболка с коротким рукавом и красным пиксельным принтом.',
+    slot: 'top',
+    rarity: 'epic',
+    price: 230,
+    emoji: '🔥',
+    assetPath: ASSETS.items.outfit_acab_tee,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: true,
+    coversLegs: false,
+    coversFeet: false,
+  },
+  {
+    id: 'outfit_jersey_99',
+    name: 'Джерси Atomic 99',
+    description: 'Фиолетово-белое ретро-джерси с номером 99 в честь золотой эры PS1.',
+    slot: 'top',
+    rarity: 'epic',
+    price: 240,
+    emoji: '💜',
+    assetPath: ASSETS.items.outfit_jersey_99,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: false,
+    coversLegs: false,
+    coversFeet: false,
+  },
+  {
+    id: 'outfit_puffer_violet',
+    name: 'Пухан Питер-99',
+    description: 'Тёплый дутый чёрно-фиолетовый пуховик с высоким воротником на молнии.',
+    slot: 'top',
+    rarity: 'epic',
+    price: 250,
+    emoji: '❄️',
+    assetPath: ASSETS.items.outfit_puffer_violet,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'outfit_zemfira_hoodie',
+    name: 'Худи ZEMFIRA',
+    description: 'Культовое чёрное худи с карманом-кенгуру и алой надписью ZEMFIRA.',
+    slot: 'top',
+    rarity: 'epic',
+    price: 260,
+    emoji: '🎸',
+    assetPath: ASSETS.items.outfit_zemfira_hoodie,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'adidas_track',
+    name: 'Чёрная олимпийка 3-Stripes',
+    description: 'Классическая чёрная ретро-олимпийка с тремя белыми полосками на рукавах.',
     slot: 'top',
     rarity: 'epic',
     emoji: '🏁',
-    assetPath: ASSETS.items.thrasher_racing,
-    backAssetPath: ASSETS.items.thrasher_racing_back,
+    assetPath: ASSETS.items.adidas_track,
     isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: false,
+    coversLegs: false,
+    coversFeet: false,
+  },
+  {
+    id: 'yellow_vans_set',
+    name: 'Жёлтый Vans + Тапки-уточки',
+    description: 'Домашний полный сет: жёлтая футболка Vans и пушистые тапки-уточки!',
+    slot: 'top',
+    rarity: 'epic',
+    emoji: '🐤',
+    assetPath: ASSETS.items.yellow_vans_set,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: true,
+    coversLegs: true,
+    coversFeet: true,
   },
   {
     id: 'biker_jacket',
@@ -407,11 +587,37 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     emoji: '⚡',
     assetPath: ASSETS.items.biker_jacket,
     isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'red_adidas',
+    name: 'Красный Adidas Originals',
+    description: 'Яркая красная винтажная кофта Originals с белыми акцентами.',
+    slot: 'top',
+    rarity: 'epic',
+    emoji: '❤️',
+    assetPath: ASSETS.items.red_adidas,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: false,
+    coversLegs: false,
+    coversFeet: false,
+  },
+  {
+    id: 'acc_earrings_stars',
+    name: 'Серьги Атомные звёзды',
+    description: 'Объёмные серебряные звёздочки с сияющими аметистовыми 3D-кристаллами.',
+    slot: 'ears',
+    rarity: 'epic',
+    price: 250,
+    emoji: '🌟',
+    assetPath: ASSETS.items.acc_earrings_stars,
+    previewMode: 'ears',
   },
   {
     id: 'cross_earrings',
     name: 'Серьги с крестами',
-    description: 'Серебряные серьги с крестиками на левое, правое или оба ушка.',
+    description: 'Классические серебряные серьги с крестиками на левое, правое или оба ушка.',
     slot: 'ears',
     rarity: 'epic',
     emoji: '✝️',
@@ -425,45 +631,6 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     rarity: 'epic',
     emoji: '⛓️',
     assetPath: ASSETS.items.spike_choker,
-  },
-  {
-    id: 'adidas_track',
-    name: 'Чёрная олимпийка 3-Stripes',
-    description: 'Классическая чёрная ретро-олимпийка с тремя белыми полосками на рукавах.',
-    slot: 'top',
-    rarity: 'epic',
-    emoji: '🏁',
-    assetPath: ASSETS.items.adidas_track,
-    isTorsoPreview: true,
-    shortSleeves: false,
-    coversLegs: false,
-    coversFeet: false,
-  },
-  {
-    id: 'xmas_sweater',
-    name: 'Новогодний зелёный свитер',
-    description: 'Тёплый праздничный зелёный свитер с зимним узором для уютных вечеров.',
-    slot: 'top',
-    rarity: 'epic',
-    emoji: '🎄',
-    assetPath: ASSETS.items.xmas_sweater,
-    isTorsoPreview: true,
-    shortSleeves: false,
-    coversLegs: false,
-    coversFeet: false,
-  },
-  {
-    id: 'red_adidas',
-    name: 'Красный Adidas Originals',
-    description: 'Яркая красная винтажная кофта Originals с белыми акцентами.',
-    slot: 'top',
-    rarity: 'epic',
-    emoji: '❤️',
-    assetPath: ASSETS.items.red_adidas,
-    isTorsoPreview: true,
-    shortSleeves: false,
-    coversLegs: false,
-    coversFeet: false,
   },
   {
     id: 'glasses_pink_y2k',
@@ -483,107 +650,197 @@ export const WARDROBE_ITEMS: WardrobeItem[] = [
     emoji: '⛓️',
     assetPath: ASSETS.items.chain_layered_cross,
   },
-  {
-    id: 'valentine_heart_headband',
-    name: 'Ободок-Сердечки 💘',
-    description: 'Эксклюзивный лимитированный ободок с двумя неоново-розовыми пиксельными сердечками из ивента 14 февраля!',
-    slot: 'head',
-    rarity: 'epic',
-    emoji: '💘',
-    assetPath: VALENTINE_HEADBAND_PREVIEW_SVG,
-    isEventVisual: true,
-  },
-  {
-    id: 'march8_flower_crown',
-    name: 'Цветочный венок 🌷',
-    description: 'Весенний венок из розовых тюльпанов, белых ромашек и мятных листочков за сбор всех 8 тюльпанов к 8 Марта!',
-    slot: 'head',
-    rarity: 'legendary',
-    emoji: '🌷',
-    assetPath: MARCH8_FLOWER_CROWN_PREVIEW_SVG,
-    isEventVisual: true,
-  },
+
   // --- Легендарные (legendary) ---
   {
-    id: 'y2k_street_set',
-    name: 'Y2K Стритвир + Джинсы',
-    description: 'Легендарный полный сет: объёмное гранж-худи и широкие джинсы с цепью!',
+    id: 'outfit_cream_red_stripe',
+    name: 'Свитер Полоска',
+    description: 'Элитный винтажный кремовый свитер крупной вязки с тонкими бордовыми полосами.',
     slot: 'top',
     rarity: 'legendary',
-    emoji: '⭐',
-    assetPath: ASSETS.items.y2k_street_set,
+    price: 320,
+    emoji: '🧣',
+    assetPath: ASSETS.items.outfit_cream_red_stripe,
     isTorsoPreview: true,
-    coversLegs: true,
+    previewMode: 'torso',
   },
   {
-    id: 'yellow_vans_set',
-    name: 'Жёлтый Vans + Тапки-уточки',
-    description: 'Легендарный домашний полный сет: жёлтая футболка Vans и пушистые тапки-уточки!',
+    id: 'outfit_idontsmoke_sweater',
+    name: "Свитер I DON'T SMOKE",
+    description: 'Легендарный чёрный вязаный свитер с культовым алым шрифтом на груди.',
     slot: 'top',
     rarity: 'legendary',
-    emoji: '🐤',
-    assetPath: ASSETS.items.yellow_vans_set,
+    price: 340,
+    emoji: '🖤',
+    assetPath: ASSETS.items.outfit_idontsmoke_sweater,
     isTorsoPreview: true,
-    shortSleeves: true,
-    coversLegs: true,
-    coversFeet: true,
+    previewMode: 'torso',
   },
   {
-    id: 'xmas_pajama',
-    name: 'Пряничная пижама',
-    description: 'Легендарный уютный зимний пижамный сет с пряничными человечками.',
+    id: 'outfit_biker_heart',
+    name: 'Косуха Рок-Сердце',
+    description: 'Легендарная кожаная рок-косуха с ремнём, молниями и пиксельным алым сердцем на лацкане.',
     slot: 'top',
     rarity: 'legendary',
-    emoji: '🍪',
-    assetPath: ASSETS.items.xmas_pajama,
+    price: 350,
+    emoji: '❤️‍🔥',
+    assetPath: ASSETS.items.outfit_biker_heart,
     isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+  {
+    id: 'grey_longsleeve',
+    name: 'Серый полосатый лонгслив',
+    description: 'Легендарный уютный серый лонгслив в полоску в стиле конца 90-х.',
+    slot: 'top',
+    rarity: 'legendary',
+    emoji: '👕',
+    assetPath: ASSETS.items.grey_longsleeve,
+    isTorsoPreview: true,
+    previewMode: 'torso',
     shortSleeves: false,
-    coversLegs: true,
+    coversLegs: false,
     coversFeet: false,
   },
+  {
+    id: 'russia_tee',
+    name: 'Футболка РОССИЯ',
+    description: 'Легендарная футболка с коротким рукавом и культовым принтом РОССИЯ.',
+    slot: 'top',
+    rarity: 'legendary',
+    emoji: '🔥',
+    assetPath: ASSETS.items.russia_tee,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: true,
+    coversLegs: false,
+    coversFeet: false,
+  },
+  {
+    id: 'thrasher_racing',
+    name: 'Бордовый Thrasher Racing',
+    description: 'Легендарный PS2 свитшот Thrasher Racing с объёмным принтом спереди и на спине!',
+    slot: 'top',
+    rarity: 'legendary',
+    emoji: '🏁',
+    assetPath: ASSETS.items.thrasher_racing,
+    backAssetPath: ASSETS.items.thrasher_racing_back,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+  },
+
+  // --- Мифические (mythic) ---
   {
     id: 'graduation_dress',
     name: 'Выпускница',
-    description: 'Легендарное платье с белым кружевным фартуком и праздничной лентой выпускницы.',
+    description: 'Мифическое платье с белым кружевным фартуком и праздничной лентой выпускницы.',
     slot: 'top',
-    rarity: 'legendary',
+    rarity: 'mythic',
     emoji: '🎀',
     assetPath: ASSETS.items.graduation_dress,
     isTorsoPreview: true,
+    previewMode: 'torso',
     shortSleeves: true,
     coversLegs: true,
     coversFeet: false,
   },
-  // --- Мифические (mythic — скрытые объекты с чистой Canvas/CSS графикой) ---
   {
     id: 'mythic_ps1_halo',
     name: 'Нимб Первой Плойки',
-    description: 'Парящий неоновый нимб из символов △ ○ ✕ □ с золотым сиянием PS1 над ушками котёнка.',
+    description: 'Парящий золотой 3D-нимб с ретро-звёздами и мягким свечением над ушками котёнка.',
     slot: 'head',
     rarity: 'mythic',
     emoji: '✨',
-    assetPath: '',
+    assetPath: ASSETS.items.mythic_ps1_halo,
+    previewMode: 'head',
+    isMythicVisual: true,
+  },
+  {
+    id: 'mythic_cyber_crown',
+    name: 'Корона 1999',
+    description: 'Мифическая золотая 3D-корона 1999 года с пурпурным бархатом и рубиновыми камнями.',
+    slot: 'head',
+    rarity: 'mythic',
+    emoji: '👑',
+    assetPath: ASSETS.items.mythic_cyber_crown,
+    previewMode: 'head',
     isMythicVisual: true,
   },
   {
     id: 'mythic_prism_aura',
     name: 'Призма-Аура 1999',
-    description: 'Голографическая PS1-аура вокруг котёнка с парящими пиксельными звёздами и призматическим переливом.',
+    description: 'Вращающаяся голографическая 3D-аура из переплетённых неоновых колец за спиной котёнка.',
     slot: 'special',
     rarity: 'mythic',
     emoji: '🌌',
-    assetPath: '',
+    assetPath: ASSETS.items.mythic_prism_aura,
+    previewMode: 'aura',
     isMythicVisual: true,
   },
   {
-    id: 'mythic_cyber_crown',
-    name: 'Кибер-Корона Муррграда',
-    description: 'Пиксельная золотая ретро-корона 1999 года с пульсирующим аметистовым кристаллом в центре.',
-    slot: 'head',
+    id: 'mythic_holo_crystal',
+    name: 'Голо-Кристалл PS1',
+    description: 'Парящий призматический 3D-кристалл с орбитальным кольцом и радужным сиянием 1999 года.',
+    slot: 'special',
     rarity: 'mythic',
-    emoji: '👑',
-    assetPath: '',
+    emoji: '💎',
+    assetPath: ASSETS.items.mythic_holo_crystal,
+    previewMode: 'aura',
     isMythicVisual: true,
+  },
+
+  // --- Ивентовые (НЕ падают из кейсов!) ---
+  {
+    id: 'xmas_pajama',
+    name: 'Пряничная пижама',
+    description: 'Новогодний лимитированный пижамный сет с пряничными человечками из подарка под ёлкой.',
+    slot: 'top',
+    rarity: 'event_newyear',
+    emoji: '🍪',
+    assetPath: ASSETS.items.xmas_pajama,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: false,
+    coversLegs: true,
+    coversFeet: false,
+    isEventVisual: true,
+  },
+  {
+    id: 'xmas_sweater',
+    name: 'Новогодний зелёный свитер',
+    description: 'Новогодний лимитированный зелёный свитер с зимним узором для уютных вечеров.',
+    slot: 'top',
+    rarity: 'event_newyear',
+    emoji: '🎄',
+    assetPath: ASSETS.items.xmas_sweater,
+    isTorsoPreview: true,
+    previewMode: 'torso',
+    shortSleeves: false,
+    coversLegs: false,
+    coversFeet: false,
+    isEventVisual: true,
+  },
+  {
+    id: 'valentine_heart_headband',
+    name: 'Ободок-Сердечки 💘',
+    description: 'Лимитированный 3D-ободок с двумя объёмными рубиновыми сердечками на пружинках из ивента 14 февраля!',
+    slot: 'head',
+    rarity: 'event_valentine',
+    emoji: '💘',
+    assetPath: ASSETS.items.valentine_heart_headband,
+    previewMode: 'head',
+    isEventVisual: true,
+  },
+  {
+    id: 'march8_flower_crown',
+    name: 'Цветочный венок 🌷',
+    description: 'Лимитированный весенний 3D-венок из розовых и жёлтых тюльпанов за сбор всех 8 тюльпанов к 8 Марта!',
+    slot: 'head',
+    rarity: 'event_march8',
+    emoji: '🌷',
+    assetPath: ASSETS.items.march8_flower_crown,
+    previewMode: 'head',
+    isEventVisual: true,
   },
 ];
 
@@ -600,7 +857,7 @@ export const DECOR_ITEMS: DecorItem[] = [
     id: 'decor_plush_bear',
     name: 'Плюшевый мишка',
     description: 'Уютная плюшевая игрушка в комнату.',
-    rarity: 'uncommon',
+    rarity: 'common',
     emoji: '🧸',
     assetPath: ASSETS.items.decor_plush_bear,
   },
@@ -653,7 +910,7 @@ export const FOOD_PACK_ITEMS: FoodPackItem[] = [
     id: 'pack_snack_combo',
     name: 'Ретро-комбо Pocky & Мохито',
     description: 'Дарит +135 монет, +22 к сытости и +20 к настроению!',
-    rarity: 'uncommon',
+    rarity: 'common',
     emoji: '🍓',
     bonusCoins: 135,
     hungerBonus: 22,
@@ -682,105 +939,36 @@ export const FOOD_PACK_ITEMS: FoodPackItem[] = [
 ];
 
 /**
- * Тёплые романтические купоны от Кошкомальчика (без 18+ контента) + 1 Мифический Платиновый Купон.
+ * Строго 3 личных купона от Кошкомальчика (с индивидуальным кулдауном 30 дней на каждую позицию).
  */
 export const COUPON_TEMPLATES: CouponTemplate[] = [
-  // Необычные (изумрудные)
   {
-    id: 'coupon_surprise_snack',
-    title: 'Внезапная вкусняшка',
-    description: 'Приношу Haribo, Milka, Pocky или чипсы Lay’s на твой выбор.',
-    rarity: 'uncommon',
-    emoji: '🍫',
-  },
-  {
-    id: 'coupon_warm_tea_blanket',
-    title: 'Чай, плед и забота',
-    description: 'Делаю тёплый напиток, укрываю пледом и полностью беру заботы на себя.',
-    rarity: 'uncommon',
-    emoji: '🍵',
-  },
-  // Редкие (синие)
-  {
-    id: 'coupon_massage_15',
-    title: 'Массаж спины и плеч',
-    description: '15 минут честного расслабляющего массажа без единой отмазки.',
-    rarity: 'rare',
-    emoji: '💆‍♀️',
-  },
-  {
-    id: 'coupon_movie_choice',
-    title: 'Киновечер по твоему выбору',
-    description: 'Смотрим любой фильм, мультик или сериал без права спорить.',
-    rarity: 'rare',
-    emoji: '🎬',
-  },
-  {
-    id: 'coupon_pelmeni_smetana',
-    title: 'Пельмешки со сметаной',
-    description: 'Готовлю тебе идеальную горячую порцию пельмешек с заботой.',
-    rarity: 'rare',
-    emoji: '🥟',
-  },
-  {
-    id: 'coupon_walk_route',
-    title: 'Прогулка по твоему маршруту',
-    description: 'Идём гулять куда захочешь, держимся за ручки и фоткаемся.',
-    rarity: 'rare',
-    emoji: '🌙',
-  },
-  // Эпические (фиолетовые)
-  {
-    id: 'coupon_pizza_sushi',
-    title: 'Заказ пиццы или суши',
-    description: 'Оформляю вкусный ужин из твоего любимого места в любой день.',
-    rarity: 'epic',
-    emoji: '🍣',
-  },
-  {
-    id: 'coupon_cuddle_247',
-    title: 'Обнимашки 24/7',
-    description: 'Весь вечер без телефонов — только уют, мягкие обнимашки и тёплые слова.',
-    rarity: 'epic',
-    emoji: '🫂',
-  },
-  {
-    id: 'coupon_breakfast_bed',
-    title: 'Завтрак в постель',
-    description: 'Утром просыпаешься, а вкусный завтрак и напиток уже ждут тебя.',
-    rarity: 'epic',
-    emoji: '🥐',
-  },
-  // Легендарные (золотые)
-  {
-    id: 'coupon_dream_date',
-    title: 'Свидание-сюрприз мечты',
-    description: 'Полностью организую для нас особенное красивое свидание от и до.',
-    rarity: 'legendary',
-    emoji: '🌹',
-  },
-  {
-    id: 'coupon_day_of_yes',
-    title: 'День твоих правил',
-    description: 'Весь день выбираешь планы, музыку, еду и развлечения только ты.',
-    rarity: 'legendary',
-    emoji: '👑',
-  },
-  {
-    id: 'coupon_cozy_gift',
-    title: 'Милый подарок без повода',
-    description: 'Дарую тебе приятный сюрприз или вещь из твоего вишлиста просто так.',
-    rarity: 'legendary',
-    emoji: '🎁',
-  },
-  // Мифический (малиново-золотой)
-  {
-    id: 'mythic_platinum_coupon',
-    title: 'Платиновый Купон: Абсолютно Любое Желание',
-    description: 'Главная реликвия Муррграда! Одно абсолютно любое твоё желание — исполняю без вопросов.',
+    id: 'coupon_dodo_pizza',
+    couponKey: 'dodo',
+    title: 'Додо Пицца',
+    description: 'Заказываю тебе горячую Додо Пиццу с любимой начинкой и соусами в любой день!',
     rarity: 'mythic',
-    emoji: '💎',
+    emoji: '🍕',
+    baseChancePercent: 0.03,
     isPlatinumMythic: true,
+  },
+  {
+    id: 'coupon_marmalade',
+    couponKey: 'marmalade',
+    title: 'Мармеладки',
+    description: 'Приношу твои любимые мармеладки — кисленькие, сладкие или мишек Haribo на выбор!',
+    rarity: 'legendary',
+    emoji: '🍬',
+    baseChancePercent: 0.12,
+  },
+  {
+    id: 'coupon_massage',
+    couponKey: 'massage',
+    title: 'Массаж',
+    description: 'Честный расслабляющий массаж спины и плеч с заботой и без единой отмазки.',
+    rarity: 'epic',
+    emoji: '💆‍♀️',
+    baseChancePercent: 1,
   },
 ];
 
@@ -794,6 +982,7 @@ function toWardrobeLoot(item: WardrobeItem): CaseLootEntry {
     emoji: item.emoji,
     assetPath: item.assetPath || undefined,
     isTorsoPreview: item.isTorsoPreview,
+    previewMode: item.previewMode,
     isMythicVisual: item.isMythicVisual,
     slot: item.slot,
   };
@@ -825,7 +1014,7 @@ function toFoodPackLoot(item: FoodPackItem): CaseLootEntry {
   };
 }
 
-function toCouponLoot(item: CouponTemplate): CaseLootEntry {
+export function toCouponLoot(item: CouponTemplate): CaseLootEntry {
   return {
     id: item.id,
     kind: 'coupon',
@@ -836,27 +1025,32 @@ function toCouponLoot(item: CouponTemplate): CaseLootEntry {
   };
 }
 
-const COMMON_CASE_ALLOWED = new Set<Rarity>(['common', 'uncommon', 'rare', 'epic']);
-const LEGENDARY_CASE_ALLOWED = new Set<Rarity>(['uncommon', 'rare', 'epic', 'legendary', 'mythic']);
+const COMMON_CASE_ALLOWED = new Set<Rarity>(['common', 'rare', 'epic', 'legendary', 'mythic']);
+const LEGENDARY_CASE_ALLOWED = new Set<Rarity>(['rare', 'epic', 'legendary', 'mythic']);
 
 export const CASES: CaseDefinition[] = [
   {
     id: 'common_case',
     name: 'Обычный кейс',
-    subtitle: 'Стильный шмот, декор комнат и наборы вкусняшек до Эпического качества',
+    subtitle: 'Стильный шмот, серьги, декор комнат, вкусняшки и шанс на Легендарку и Мифик!',
     price: 180,
     accentGradient: 'from-sky-500 via-purple-500 to-fuchsia-500',
     emoji: '🎁',
     rarityOdds: {
-      common: 58,
-      uncommon: 27,
-      rare: 12,
-      epic: 3,
-      legendary: 0,
-      mythic: 0,
+      common: 40,
+      uncommon: 0,
+      rare: 32,
+      epic: 19,
+      legendary: 6,
+      mythic: 3,
+      event_newyear: 0,
+      event_valentine: 0,
+      event_march8: 0,
     },
     loot: [
-      ...WARDROBE_ITEMS.filter((i) => !i.isEventVisual && COMMON_CASE_ALLOWED.has(i.rarity)).map(toWardrobeLoot),
+      ...WARDROBE_ITEMS.filter(
+        (i) => !i.isEventVisual && !isEventRarity(i.rarity) && COMMON_CASE_ALLOWED.has(i.rarity),
+      ).map(toWardrobeLoot),
       ...DECOR_ITEMS.filter((i) => COMMON_CASE_ALLOWED.has(i.rarity)).map(toDecorLoot),
       ...FOOD_PACK_ITEMS.filter((i) => COMMON_CASE_ALLOWED.has(i.rarity)).map(toFoodPackLoot),
     ],
@@ -864,22 +1058,26 @@ export const CASES: CaseDefinition[] = [
   {
     id: 'legendary_case',
     name: 'Легендарный кейс',
-    subtitle: 'Без обычного лута! Редкий шмот, купоны от Кошкомальчика и шанс на ??? МИФИК',
+    subtitle: 'Без обычного лута! От Редкого до Мифика (10%) + романтичные купоны от Кошкомальчика',
     price: 600,
     accentGradient: 'from-amber-500 via-rose-500 to-fuchsia-600',
     emoji: '👑',
     rarityOdds: {
       common: 0,
-      uncommon: 48,
-      rare: 32,
-      epic: 15.5,
-      legendary: 3.5,
-      mythic: 1.0,
+      uncommon: 0,
+      rare: 35,
+      epic: 33,
+      legendary: 22,
+      mythic: 10,
+      event_newyear: 0,
+      event_valentine: 0,
+      event_march8: 0,
     },
     loot: [
-      ...WARDROBE_ITEMS.filter((i) => !i.isEventVisual && LEGENDARY_CASE_ALLOWED.has(i.rarity)).map(toWardrobeLoot),
+      ...WARDROBE_ITEMS.filter(
+        (i) => !i.isEventVisual && !isEventRarity(i.rarity) && LEGENDARY_CASE_ALLOWED.has(i.rarity),
+      ).map(toWardrobeLoot),
       ...DECOR_ITEMS.filter((i) => LEGENDARY_CASE_ALLOWED.has(i.rarity)).map(toDecorLoot),
-      ...COUPON_TEMPLATES.filter((c) => LEGENDARY_CASE_ALLOWED.has(c.rarity)).map(toCouponLoot),
     ],
   },
 ];

@@ -103,8 +103,11 @@ export const NewYearGiftsModal: React.FC<NewYearGiftsModalProps> = ({isOpen, onC
   const shakeTimerRef = useRef<number | null>(null);
   const burstTimerRef = useRef<number | null>(null);
 
+  const openingBoxRef = useRef<NyGiftBoxId | null>(null);
+
   useEffect(() => {
     return () => {
+      openingBoxRef.current = null;
       if (shakeTimerRef.current !== null) {
         window.clearTimeout(shakeTimerRef.current);
       }
@@ -116,6 +119,7 @@ export const NewYearGiftsModal: React.FC<NewYearGiftsModalProps> = ({isOpen, onC
 
   useEffect(() => {
     if (!isOpen) {
+      openingBoxRef.current = null;
       setShakingBoxId(null);
       setBurstBoxId(null);
     }
@@ -124,17 +128,18 @@ export const NewYearGiftsModal: React.FC<NewYearGiftsModalProps> = ({isOpen, onC
   if (!isOpen) return null;
 
   const claimed = state.nyGiftBoxesClaimed ?? {red: false, purple: false, gold: false};
-  const remainingCount = getRemainingNyGiftCount(claimed);
+  const remainingCount = getRemainingNyGiftCount(claimed, state.claimedGiftIds);
   const allClaimed = remainingCount === 0;
 
   const handleClose = () => {
-    if (shakingBoxId) return;
+    if (openingBoxRef.current || shakingBoxId) return;
     soundEngine.playUiBack(sfx);
     onClose();
   };
 
   const handleOpenBox = (boxId: NyGiftBoxId) => {
-    if (shakingBoxId || claimed[boxId]) return;
+    if (openingBoxRef.current || shakingBoxId || claimed[boxId]) return;
+    openingBoxRef.current = boxId;
 
     soundEngine.playUiTick(sfx);
     setShakingBoxId(boxId);
@@ -145,6 +150,7 @@ export const NewYearGiftsModal: React.FC<NewYearGiftsModalProps> = ({isOpen, onC
 
     shakeTimerRef.current = window.setTimeout(() => {
       shakeTimerRef.current = null;
+      openingBoxRef.current = null;
       setShakingBoxId(null);
 
       const res = claimNyGiftBox(boxId);

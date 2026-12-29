@@ -1,18 +1,22 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   ASSETS,
+  getEarAccessorySprite,
   getFittedGarmentConfig,
+  getHeadAccessorySprite,
   PS2_LAYER_ANCHORS,
+  PS2_STATIC_ASSETS,
 } from '../config/assets';
 import type {EarringSide, EquippedItems, LayerCalibrationMap} from '../game/gameLogic';
 import {useGameStore} from '../store/useGameStore';
-
 import {
-  MythicCyberCrownCanvas,
-  MythicPrismAuraBack,
-  MythicPrismAuraFront,
-  MythicPs1Halo,
-} from './MythicVisuals';
+  extractEarAccessory,
+  extractHeadAccessory,
+  getCachedEarAccessory,
+  getCachedHeadAccessory,
+} from '../utils/garmentExtractor';
+
+import {MythicHoloCrystalFloat, MythicPrismAuraBack} from './MythicVisuals';
 
 export type OutfitLayerGroup =
   | 'all'
@@ -38,15 +42,60 @@ interface KittenOutfitOverlayProps {
   isFlippedBack?: boolean;
   earringSide?: EarringSide;
   /**
+   * - `auraBack` (z-8): 3D-аура позади котика (`mythic_prism_aura`)
    * - `garment` (z-15): вырезанный на Canvas слой 3D-одежды (`top`)
    * - `underChinChains` (z-16): цепи и подвески (`chain_layered_cross`, `pendant_bee`, `pendant_cord_stone`)
    *   строго поверх одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`)
    * - `accessories` (z-30..z-45): чокеры (`z-30`), `ears` (`z-35`), `face` (`z-40`), `head` (`z-45`)
+   * - `auraFront` (z-46): парящий 3D-кристалл сбоку (`mythic_holo_crystal`)
    */
   layerGroup?: OutfitLayerGroup;
   /** Предвырезанный dataURL для 3D-одежды из `extractFittedGarment` */
   extractedGarmentUrl?: string | null;
 }
+
+const HEAD_ACCESSORY_META: Record<
+  string,
+  {alt: string; testId: string; floatClass?: string; glowFilter?: string}
+> = {
+  valentine_heart_headband: {
+    alt: 'Ободок-Сердечки',
+    testId: 'layer-valentine-heart-headband',
+    glowFilter: 'drop-shadow(0 2px 4px rgba(255, 77, 166, 0.5))',
+  },
+  march8_flower_crown: {
+    alt: 'Цветочный венок',
+    testId: 'layer-march8-flower-crown',
+    glowFilter: 'drop-shadow(0 2px 4px rgba(15, 45, 41, 0.45))',
+  },
+  mythic_ps1_halo: {
+    alt: 'Нимб Первой Плойки',
+    testId: 'layer-mythic-ps1-halo',
+    floatClass: 'animate-halo-float',
+    glowFilter:
+      'drop-shadow(0 0 8px rgba(253, 224, 71, 0.78)) drop-shadow(0 0 14px rgba(251, 191, 36, 0.45))',
+  },
+  mythic_cyber_crown: {
+    alt: 'Корона 1999',
+    testId: 'layer-mythic-cyber-crown',
+    glowFilter: 'drop-shadow(0 2px 6px rgba(251, 191, 36, 0.6))',
+  },
+};
+
+const EAR_ACCESSORY_META: Record<string, {alt: string; testId: string}> = {
+  acc_earrings_cross: {
+    alt: 'Серьги Крестики Y2K',
+    testId: 'layer-earrings-cross',
+  },
+  acc_earrings_hearts: {
+    alt: 'Серьги Сердца',
+    testId: 'layer-earrings-hearts',
+  },
+  acc_earrings_stars: {
+    alt: 'Серьги Атомные звёзды',
+    testId: 'layer-earrings-stars',
+  },
+};
 
 export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.memo(({
   equipped,
@@ -58,12 +107,71 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
 }) => {
   const {state} = useGameStore();
   const cal = calibration ?? state.layerCalibration;
+  const baseGinger = PS2_STATIC_ASSETS.kittenGinger;
 
   const includeAuraBack = layerGroup === 'all' || layerGroup === 'auraBack';
   const includeGarment = layerGroup === 'all' || layerGroup === 'garment';
   const includeUnderChinChains = layerGroup === 'all' || layerGroup === 'underChinChains';
   const includeAccessories = layerGroup === 'all' || layerGroup === 'accessories';
   const includeAuraFront = layerGroup === 'all' || layerGroup === 'auraFront';
+
+  // Вырезаем 3D-аксессуары головы (ободок, венок, нимб, корона) поверх любой одежды и окраса
+  const headAccSrc = includeAccessories ? getHeadAccessorySprite(equipped.head) : null;
+  const [extractedHeadUrl, setExtractedHeadUrl] = useState<string | null>(() =>
+    headAccSrc ? (getCachedHeadAccessory(headAccSrc, baseGinger)?.layerUrl ?? null) : null,
+  );
+
+  useEffect(() => {
+    if (!headAccSrc) {
+      setExtractedHeadUrl(null);
+      return;
+    }
+    const cached = getCachedHeadAccessory(headAccSrc, baseGinger);
+    if (cached?.layerUrl) {
+      setExtractedHeadUrl(cached.layerUrl);
+      return;
+    }
+    let cancelled = false;
+    void extractHeadAccessory(headAccSrc, baseGinger)
+      .then((res) => {
+        if (!cancelled) setExtractedHeadUrl(res.layerUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setExtractedHeadUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [headAccSrc, baseGinger]);
+
+  // Вырезаем 3D-серёжки в слоте `УШИ` (поддерживает левое/правое/оба ушка)
+  const earAccSrc = includeAccessories ? getEarAccessorySprite(equipped.ears) : null;
+  const [extractedEarUrl, setExtractedEarUrl] = useState<string | null>(() =>
+    earAccSrc ? (getCachedEarAccessory(earAccSrc, baseGinger, earringSide)?.layerUrl ?? null) : null,
+  );
+
+  useEffect(() => {
+    if (!earAccSrc) {
+      setExtractedEarUrl(null);
+      return;
+    }
+    const cached = getCachedEarAccessory(earAccSrc, baseGinger, earringSide);
+    if (cached?.layerUrl) {
+      setExtractedEarUrl(cached.layerUrl);
+      return;
+    }
+    let cancelled = false;
+    void extractEarAccessory(earAccSrc, baseGinger, earringSide)
+      .then((res) => {
+        if (!cancelled) setExtractedEarUrl(res.layerUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setExtractedEarUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [earAccSrc, baseGinger, earringSide]);
 
   // --- z-15: Вырезанный на Canvas слой 3D-одежды (или вид со спины Thrasher Racing) ---
   const renderFittedGarment = () => {
@@ -131,8 +239,7 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
   };
 
   // --- z-16: Подвески и цепи (`chain_layered_cross`, `pendant_bee`, `pendant_cord_stone`)
-  // Строго ПОВЕРХ одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`),
-  // чтобы верхние концы дуги физически уходили за челюсть и щёки котёнка ---
+  // Строго ПОВЕРХ одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`) ---
   const renderUnderChinChains = () => {
     if (!includeUnderChinChains || isFlippedBack || !equipped.neck) return null;
 
@@ -192,7 +299,7 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
     );
   };
 
-  // --- z-30: Реальные PS1-чокеры (`choker-ring.png` и `choker-heart.png`) ---
+  // --- z-30: Реальные PS1-чокеры (`choker-ring` и `choker-heart`) ---
   const renderPs2Choker = () => {
     if (!includeAccessories || isFlippedBack || !equipped.neck) return null;
     if (equipped.neck !== 'spike_choker' && equipped.neck !== 'heart_choker') return null;
@@ -226,11 +333,49 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
     );
   };
 
-  // --- z-35: Серьги с крестами (`earring-cross.png`, аккуратно по внешнему краю ушек) ---
+  // --- z-35: Серьги (вырезанные 3D-серёжки + классические `cross_earrings`) ---
   const renderPs2Earrings = () => {
-    if (!includeAccessories || equipped.ears !== 'cross_earrings') return null;
-    const anchor = PS2_LAYER_ANCHORS.earringCross;
+    if (!includeAccessories || !equipped.ears) return null;
+
     const off = cal.ears;
+
+    // 3 новые вырезанные 3D-серёжки (`acc_earrings_cross`, `acc_earrings_hearts`, `acc_earrings_stars`)
+    if (earAccSrc) {
+      if (!extractedEarUrl) return null;
+      const meta = EAR_ACCESSORY_META[equipped.ears] ?? {
+        alt: '3D-серьги',
+        testId: `layer-${equipped.ears}`,
+      };
+      const hasCalShift = off.x !== 0 || off.y !== 0 || off.scale !== 1;
+      const transformStr = hasCalShift
+        ? `translate3d(${off.x}%, ${off.y}%, 8px) scale(${off.scale})${isFlippedBack ? ' scaleX(-1)' : ''}`
+        : isFlippedBack
+          ? 'translateZ(8px) scaleX(-1)'
+          : 'translateZ(8px)';
+
+      return (
+        <div
+          data-testid={meta.testId}
+          className="pointer-events-none absolute inset-0 z-[35]"
+          style={{transform: transformStr}}
+        >
+          <img
+            src={extractedEarUrl}
+            alt={meta.alt}
+            draggable={false}
+            style={{
+              imageRendering: 'pixelated',
+              filter: 'drop-shadow(0 2px 3px rgba(15, 8, 24, 0.45))',
+            }}
+            className="ps1-pixel-target h-full w-full object-contain select-none"
+          />
+        </div>
+      );
+    }
+
+    if (equipped.ears !== 'cross_earrings') return null;
+
+    const anchor = PS2_LAYER_ANCHORS.earringCross;
     const widthPct = anchor.width * off.scale;
     const showLeft = earringSide === 'both' || earringSide === 'left';
     const showRight = earringSide === 'both' || earringSide === 'right';
@@ -281,7 +426,7 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
     );
   };
 
-  // --- z-40: Реальные PS1-очки (`y2k_glasses`, `glasses_pink_y2k`, `glasses_round_red`, `glasses_square_black`) ---
+  // --- z-40: Реальные PS1-очки ---
   const renderPs2Glasses = () => {
     if (!includeAccessories || isFlippedBack) return null;
     const faceId = equipped.face ?? (equipped.head === 'y2k_glasses' ? 'y2k_glasses' : undefined);
@@ -349,155 +494,42 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
     );
   };
 
-  // --- z-45: Головные уборы (`winter-beanie.png`, `black-cap.png` и мифические PS1-артефакты) ---
+  // --- z-45: Головные уборы (4 вырезанных 3D-аксессуара головы + шапка / кепка) ---
   const renderPs2Headwear = () => {
     if (!includeAccessories || !equipped.head) return null;
 
     const off = cal.head;
 
-    if (equipped.head === 'mythic_ps1_halo') {
-      return (
-        <div
-          className="pointer-events-none absolute z-[45] flex items-center justify-center"
-          style={{
-            left: `${50 + off.x}%`,
-            top: `${9 + off.y}%`,
-            width: `${44 * off.scale}%`,
-            height: `${22 * off.scale}%`,
-            transform: 'translate(-50%, -50%) translateZ(10px)',
-          }}
-        >
-          <MythicPs1Halo />
-        </div>
-      );
-    }
+    // 4 вырезанных 3D-аксессуара головы: Ободок-Сердечки, Цветочный венок, Нимб Первой Плойки, Корона 1999
+    if (headAccSrc) {
+      if (!extractedHeadUrl) return null;
+      const meta = HEAD_ACCESSORY_META[equipped.head] ?? {
+        alt: 'Головной аксессуар',
+        testId: `layer-${equipped.head}`,
+      };
+      const hasCalShift = off.x !== 0 || off.y !== 0 || off.scale !== 1;
+      const transformStr = hasCalShift
+        ? `translate3d(${off.x}%, ${off.y}%, 10px) scale(${off.scale})${isFlippedBack ? ' scaleX(-1)' : ''}`
+        : isFlippedBack
+          ? 'translateZ(10px) scaleX(-1)'
+          : 'translateZ(10px)';
 
-    if (equipped.head === 'mythic_cyber_crown') {
       return (
         <div
-          data-testid="layer-mythic-cyber-crown"
-          className="pointer-events-none absolute z-[45] flex items-center justify-center"
-          style={{
-            left: `${50 + off.x}%`,
-            top: `${14.5 + off.y}%`,
-            width: `${34 * off.scale}%`,
-            transform: `translate(-50%, -50%) translateZ(10px)${isFlippedBack ? ' scaleX(-1)' : ''}`,
-          }}
+          data-testid={meta.testId}
+          className="pointer-events-none absolute inset-0 z-[45]"
+          style={{transform: transformStr}}
         >
-          <MythicCyberCrownCanvas className="h-auto w-full" />
-        </div>
-      );
-    }
-
-    if (equipped.head === 'valentine_heart_headband') {
-      return (
-        <div
-          data-testid="layer-valentine-heart-headband"
-          className="pointer-events-none absolute z-[45] flex items-center justify-center"
-          style={{
-            left: `${50 + off.x}%`,
-            top: `${13.2 + off.y}%`,
-            width: `${38 * off.scale}%`,
-            transform: `translate(-50%, -50%) translateZ(10px)${isFlippedBack ? ' scaleX(-1)' : ''}`,
-          }}
-        >
-          <svg
-            viewBox="0 0 36 24"
-            shapeRendering="crispEdges"
-            aria-label="Ободок-Сердечки"
-            className="h-auto w-full drop-shadow-[0_2px_4px_rgba(255,77,166,0.65)]"
-          >
-            {/* Тёмный контур дуги ободка */}
-            <rect x="6" y="14" width="24" height="4" fill="#2c0e22" />
-            <rect x="4" y="16" width="5" height="6" fill="#2c0e22" />
-            <rect x="27" y="16" width="5" height="6" fill="#2c0e22" />
-            {/* Глянцевый розовый корпус ободка */}
-            <rect x="7" y="15" width="22" height="2" fill="#ff4da6" />
-            <rect x="5" y="17" width="3" height="4" fill="#d9267a" />
-            <rect x="28" y="17" width="3" height="4" fill="#d9267a" />
-            <rect x="9" y="14" width="18" height="1" fill="#ff9ad5" />
-            {/* Пружинки-антеннки */}
-            <rect x="11" y="10" width="2" height="5" fill="#ffd1eb" />
-            <rect x="23" y="10" width="2" height="5" fill="#ffd1eb" />
-            {/* Левое пиксельное сердечко */}
-            <rect x="7" y="2" width="3" height="2" fill="#ff4da6" />
-            <rect x="12" y="2" width="3" height="2" fill="#ff4da6" />
-            <rect x="6" y="4" width="10" height="3" fill="#ff69b4" />
-            <rect x="8" y="7" width="6" height="2" fill="#ff4da6" />
-            <rect x="10" y="9" width="2" height="2" fill="#d9267a" />
-            <rect x="8" y="3" width="2" height="1" fill="#ffd1eb" />
-            <rect x="7" y="4" width="1" height="1" fill="#ffffff" />
-            {/* Правое пиксельное сердечко */}
-            <rect x="21" y="2" width="3" height="2" fill="#ff4da6" />
-            <rect x="26" y="2" width="3" height="2" fill="#ff4da6" />
-            <rect x="20" y="4" width="10" height="3" fill="#ff69b4" />
-            <rect x="22" y="7" width="6" height="2" fill="#ff4da6" />
-            <rect x="24" y="9" width="2" height="2" fill="#d9267a" />
-            <rect x="22" y="3" width="2" height="1" fill="#ffd1eb" />
-            <rect x="21" y="4" width="1" height="1" fill="#ffffff" />
-            {/* Крошечный золотой бантик в центре дуги */}
-            <rect x="16" y="13" width="4" height="3" fill="#ffd1eb" />
-            <rect x="17" y="14" width="2" height="1" fill="#ff4da6" />
-          </svg>
-        </div>
-      );
-    }
-
-    if (equipped.head === 'march8_flower_crown') {
-      return (
-        <div
-          data-testid="layer-march8-flower-crown"
-          className="pointer-events-none absolute z-[45] flex items-center justify-center"
-          style={{
-            left: `${50 + off.x}%`,
-            top: `${16.5 + off.y}%`,
-            width: `${40 * off.scale}%`,
-            transform: `translate(-50%, -50%) translateZ(10px)${isFlippedBack ? ' scaleX(-1)' : ''}`,
-          }}
-        >
-          <svg
-            viewBox="0 0 40 22"
-            shapeRendering="crispEdges"
-            aria-label="Цветочный венок 8 Марта"
-            className="h-auto w-full drop-shadow-[0_2px_4px_rgba(15,45,41,0.55)]"
-          >
-            {/* Мятно-изумрудная основа венка и листочки */}
-            <rect x="4" y="12" width="32" height="5" fill="#0f2d29" />
-            <rect x="2" y="14" width="5" height="4" fill="#0f2d29" />
-            <rect x="33" y="14" width="5" height="4" fill="#0f2d29" />
-            <rect x="5" y="13" width="30" height="3" fill="#1d9a7c" />
-            <rect x="7" y="12" width="26" height="2" fill="#5de8c5" />
-            <rect x="3" y="15" width="4" height="2" fill="#34d399" />
-            <rect x="33" y="15" width="4" height="2" fill="#34d399" />
-            {/* Дополнительные мятные лепестки */}
-            <rect x="9" y="16" width="3" height="2" fill="#5de8c5" />
-            <rect x="28" y="16" width="3" height="2" fill="#5de8c5" />
-            <rect x="18" y="16" width="4" height="2" fill="#34d399" />
-            {/* Левый розовый тюльпан */}
-            <rect x="5" y="6" width="7" height="6" fill="#be185d" />
-            <rect x="6" y="7" width="5" height="4" fill="#ff6aa9" />
-            <rect x="6" y="5" width="2" height="2" fill="#ff8fb8" />
-            <rect x="10" y="5" width="2" height="2" fill="#ff8fb8" />
-            <rect x="7" y="7" width="2" height="1" fill="#ffe4f0" />
-            {/* Центральный крупный тюльпан */}
-            <rect x="16" y="4" width="8" height="7" fill="#be185d" />
-            <rect x="17" y="5" width="6" height="5" fill="#ff4d94" />
-            <rect x="17" y="3" width="2" height="2" fill="#ff8fb8" />
-            <rect x="21" y="3" width="2" height="2" fill="#ff8fb8" />
-            <rect x="19" y="4" width="2" height="2" fill="#ffe4f0" />
-            <rect x="19" y="7" width="2" height="2" fill="#fde047" />
-            {/* Правый розовый тюльпан */}
-            <rect x="28" y="6" width="7" height="6" fill="#be185d" />
-            <rect x="29" y="7" width="5" height="4" fill="#ff6aa9" />
-            <rect x="29" y="5" width="2" height="2" fill="#ff8fb8" />
-            <rect x="33" y="5" width="2" height="2" fill="#ff8fb8" />
-            <rect x="30" y="7" width="2" height="1" fill="#ffe4f0" />
-            {/* Белые пиксельные ромашки между тюльпанами */}
-            <rect x="12" y="9" width="4" height="4" fill="#fff7fb" />
-            <rect x="13" y="10" width="2" height="2" fill="#fde047" />
-            <rect x="24" y="9" width="4" height="4" fill="#fff7fb" />
-            <rect x="25" y="10" width="2" height="2" fill="#fde047" />
-          </svg>
+          <img
+            src={extractedHeadUrl}
+            alt={meta.alt}
+            draggable={false}
+            style={{
+              imageRendering: 'pixelated',
+              filter: meta.glowFilter,
+            }}
+            className={`ps1-pixel-target h-full w-full object-contain select-none ${meta.floatClass ?? ''}`}
+          />
         </div>
       );
     }
@@ -538,8 +570,8 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
   };
 
   const renderMythicAuraFront = () => {
-    if (!includeAuraFront || equipped.special !== 'mythic_prism_aura') return null;
-    return <MythicPrismAuraFront />;
+    if (!includeAuraFront || equipped.special !== 'mythic_holo_crystal') return null;
+    return <MythicHoloCrystalFloat />;
   };
 
   const containerZClass =

@@ -4,7 +4,7 @@ import {
   type RoomAssetKey,
 } from '../config/assets';
 import type {FoodItem} from '../data/gameContent';
-import type {CaseId, Rarity} from '../data/stage2Content';
+import {WARDROBE_ITEMS, type CaseId, type Rarity} from '../data/stage2Content';
 
 export type ThemePreference = 'auto' | 'day' | 'night';
 export type ResolvedTheme = 'day' | 'night';
@@ -64,6 +64,8 @@ export interface GameProgression {
   totalSleeps: number;
 }
 
+export type LedStripColorId = 'purple' | 'pink' | 'cyan' | 'amber';
+
 export interface GamePreferences {
   activeRoom: RoomAssetKey;
   themePreference: ThemePreference;
@@ -83,6 +85,8 @@ export interface GamePreferences {
   dualshockHaptics: boolean;
   /** 5. Турбо-открытие кейсов (2.5x быстрее) */
   turboCases: boolean;
+  /** Цвет неоновой LED-ленты на потолке в обычной теме */
+  ledStripColor?: LedStripColorId;
 }
 
 export type EarringSide = 'both' | 'left' | 'right';
@@ -174,6 +178,8 @@ export interface AchievementFlags {
   visitedNightMode: boolean;
   hasWonLegendary: boolean;
   hasRevealedMythic: boolean;
+  /** Найдена первая пасхалка на обороте polaroid-1 */
+  foundFirstEasterEgg?: boolean;
 }
 
 export interface ValentineClaimedState {
@@ -191,6 +197,12 @@ export interface ValentineBestScores {
   cupid: number;
   catcher: number;
   memoryMoves: number;
+}
+
+export interface CouponLastDropMap {
+  dodo: number | null;
+  marmalade: number | null;
+  massage: number | null;
 }
 
 /**
@@ -248,8 +260,34 @@ export interface GameState {
   march8Tulips: string[];
   /** Получен ли финальный весенний приз за сбор всех 8 тюльпанов */
   march8RewardClaimed: boolean;
+  /** ID уже показанных фраз котика для Shuffle-Bag (без повторов до конца колоды из 220 фраз) */
+  seenPhraseIds: string[];
+  /** Индивидуальные метки последнего выпадения каждого личного купона (epoch ms, КД 30 дней) */
+  couponLastDropAt: CouponLastDropMap;
+  /** Сработал ли скрытый 100% дроп «Мармеладок» из самого первого Легендарного кейса */
+  firstLegendaryCouponDone: boolean;
+  /** Выпадал ли купон «Додо Пицца» хотя бы 1 раз */
+  dodoWonOnce: boolean;
+  /** Выпадал ли купон «Массаж» хотя бы 1 раз */
+  massageWonOnce: boolean;
+  /** Показано ли атмосферное интро первого запуска «ВАШ ПЕРСОНАЛЬНЫЙ КОТЁНОК» */
+  introSeen: boolean;
+  /** Показано ли последовательное новогоднее поздравление «С НОВЫМ ГОДОМ!» */
+  nyWelcomeShown: boolean;
+  /** Явный флаг одноразовой выдачи новогоднего подарка приветствия (синхронизируется с nyWelcomeShown) */
+  nyWelcomeClaimed: boolean;
+  /** Единый дедуплицированный реестр всех полученных разовых подарков, коробок, писем и пасхалок */
+  claimedGiftIds: string[];
+  /** Найдена ли пасхалка на плюшевом мишке в комнате Кошкомальчика (после открытия мишка навсегда некликабелен) */
+  teddyEasterEggFound: boolean;
   lastUpdatedAt: number; // epoch ms
   lastDogTapAt: number; // epoch ms
+}
+
+export function appendUniqueId(list: readonly string[] | undefined, id: string): string[] {
+  const base = Array.isArray(list) ? list : [];
+  if (base.includes(id)) return [...base];
+  return [...base, id];
 }
 
 export const INITIAL_COINS = 250;
@@ -260,8 +298,11 @@ export const DOG_DAILY_COIN_REWARD = 5;
 export const PET_COIN_COOLDOWN_MS = 10_000;
 export const PET_DAILY_COIN_CAP = 25;
 export const STORAGE_KEY = 'murrgrad_state_v1';
+export const BACKUP_STORAGE_KEY = 'murrgrad_backup_last_good';
 export const CURRENT_SCHEMA_VERSION = 4;
 export const CURRENT_CALIBRATION_VERSION = 5;
+
+const VALID_WARDROBE_ITEM_IDS = new Set<string>(WARDROBE_ITEMS.map((item) => item.id));
 export const PS2_STARTER_WARDROBE_IDS = [
   'thrasher_racing',
   'spike_choker',
@@ -468,7 +509,7 @@ export function createInitialGameState(now: Date = new Date()): GameState {
     },
     preferences: {
       activeRoom: 'marina',
-      themePreference: 'auto',
+      themePreference: 'day',
       soundEnabled: true,
       isSleeping: false,
       crtEnabled: true,
@@ -478,6 +519,7 @@ export function createInitialGameState(now: Date = new Date()): GameState {
       crtCurvatureRgb: false,
       dualshockHaptics: true,
       turboCases: false,
+      ledStripColor: 'purple',
     },
     appearance: createDefaultAppearance(),
     layerCalibration: createDefaultLayerCalibration(),
@@ -527,6 +569,7 @@ export function createInitialGameState(now: Date = new Date()): GameState {
       visitedNightMode: false,
       hasWonLegendary: false,
       hasRevealedMythic: false,
+      foundFirstEasterEgg: false,
     },
     dailyRewardDay: 1,
     lastDailyClaimDate: null,
@@ -558,6 +601,20 @@ export function createInitialGameState(now: Date = new Date()): GameState {
     },
     march8Tulips: [],
     march8RewardClaimed: false,
+    seenPhraseIds: [],
+    couponLastDropAt: {
+      dodo: null,
+      marmalade: null,
+      massage: null,
+    },
+    firstLegendaryCouponDone: false,
+    dodoWonOnce: false,
+    massageWonOnce: false,
+    introSeen: false,
+    nyWelcomeShown: false,
+    nyWelcomeClaimed: false,
+    claimedGiftIds: [],
+    teddyEasterEggFound: false,
     lastUpdatedAt: now.getTime(),
     lastDogTapAt: 0,
   };
@@ -571,12 +628,20 @@ export function updateDailyStreak(state: GameState, todayDate: Date = new Date()
   }
 
   let nextStreak = state.progression.streakDays;
+  let nextLastVisitDate = state.progression.lastVisitDate;
   if (state.progression.lastVisitDate !== todayKey) {
     const prev = new Date(`${state.progression.lastVisitDate}T00:00:00`);
     const curr = new Date(`${todayKey}T00:00:00`);
     const diffMs = curr.getTime() - prev.getTime();
     const diffDays = Number.isFinite(diffMs) ? Math.round(diffMs / (1000 * 60 * 60 * 24)) : 0;
-    nextStreak = diffDays === 1 ? safeInt(state.progression.streakDays, 1, 1) + 1 : 1;
+    if (diffDays < 0) {
+      // Перевод часов/даты назад не должен сбрасывать или позволять накрутить стрик
+      nextStreak = safeInt(state.progression.streakDays, 1, 1);
+      nextLastVisitDate = state.progression.lastVisitDate;
+    } else {
+      nextStreak = diffDays === 1 ? safeInt(state.progression.streakDays, 1, 1) + 1 : 1;
+      nextLastVisitDate = todayKey;
+    }
   }
 
   return {
@@ -591,7 +656,7 @@ export function updateDailyStreak(state: GameState, todayDate: Date = new Date()
     progression: {
       ...state.progression,
       streakDays: nextStreak,
-      lastVisitDate: todayKey,
+      lastVisitDate: nextLastVisitDate,
     },
   };
 }
@@ -749,7 +814,8 @@ export interface DogTapResult {
 
 export function applyDogTapAction(state: GameState, nowMs: number = Date.now()): DogTapResult {
   const multiplier = 1;
-  const onCooldown = nowMs - state.lastDogTapAt < DOG_TAP_COOLDOWN_MS;
+  const onCooldown =
+    state.lastDogTapAt > 0 && nowMs >= state.lastDogTapAt && nowMs - state.lastDogTapAt < DOG_TAP_COOLDOWN_MS;
   if (onCooldown) {
     return {
       nextState: state,
@@ -895,16 +961,70 @@ export function pickNextCompliment(
   return {index: idx, text: compliments[idx]};
 }
 
-export function hydrateGameState(raw: unknown, now: Date = new Date()): GameState {
-  const base = createInitialGameState(now);
-  if (!raw || typeof raw !== 'object') return base;
-  const obj = raw as Partial<GameState>;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
-  const rawOwned = Array.isArray(obj.ownedItems)
-    ? obj.ownedItems.filter((x): x is string => typeof x === 'string')
+/**
+ * Рекурсивное безопасное слияние (deep merge) сохранённого объекта с актуальным initialState.
+ * Новые поля и вложенные объекты дозаполняются дефолтами без затирания старого прогресса.
+ */
+export function deepMergeWithDefaults<T>(defaults: T, source: unknown): T {
+  if (!isPlainObject(defaults)) {
+    return (source === undefined ? defaults : source) as T;
+  }
+  if (!isPlainObject(source)) {
+    return defaults;
+  }
+  const result: Record<string, unknown> = {...defaults};
+  for (const key of Object.keys(defaults)) {
+    const defVal = (defaults as Record<string, unknown>)[key];
+    const srcVal = source[key];
+    if (srcVal === undefined || srcVal === null) {
+      if (srcVal === null && defVal === null) {
+        result[key] = null;
+      }
+      continue;
+    }
+    if (isPlainObject(defVal) && isPlainObject(srcVal)) {
+      result[key] = deepMergeWithDefaults(defVal, srcVal);
+    } else if (Array.isArray(defVal)) {
+      result[key] = Array.isArray(srcVal) ? srcVal : defVal;
+    } else {
+      result[key] = srcVal;
+    }
+  }
+  return result as T;
+}
+
+/**
+ * Версионная миграция сохранения «Муррграда» с глубоким слиянием, дедупликацией массивов
+ * и безопасным сбросом несуществующих/переименованных надетых предметов.
+ */
+export function migrateSave(
+  rawState: unknown,
+  fromVersion?: number,
+  now: Date = new Date(),
+): GameState {
+  const base = createInitialGameState(now);
+  if (!isPlainObject(rawState)) return base;
+
+  const rawObj = rawState as Partial<GameState>;
+  const savedSchemaVersion =
+    typeof fromVersion === 'number' && Number.isFinite(fromVersion)
+      ? Math.max(0, Math.floor(fromVersion))
+      : typeof rawObj.schemaVersion === 'number' && Number.isFinite(rawObj.schemaVersion)
+        ? Math.max(0, Math.floor(rawObj.schemaVersion))
+        : 1;
+
+  // Глубокое слияние с актуальным initialState гарантирует наличие всех новых вложенных веток
+  const obj = deepMergeWithDefaults(base, rawObj);
+
+  const rawOwned = Array.isArray(rawObj.ownedItems)
+    ? rawObj.ownedItems.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
     : [];
   const mergedOwnedSet = new Set<string>(rawOwned);
-  if ((obj.schemaVersion ?? 1) < 2) {
+  if (savedSchemaVersion < 2) {
     for (const id of PS2_STARTER_WARDROBE_IDS) {
       mergedOwnedSet.add(id);
     }
@@ -926,7 +1046,7 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
         : 1,
   });
 
-  const rawLastVisit = obj.progression?.lastVisitDate;
+  const rawLastVisit = rawObj.progression?.lastVisitDate;
   const validLastVisit =
     typeof rawLastVisit === 'string' && DATE_KEY_RE.test(rawLastVisit)
       ? rawLastVisit
@@ -935,22 +1055,28 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
   const sanitizeCoupons = (list: unknown): OwnedCoupon[] => {
     if (!Array.isArray(list)) return [];
     const out: OwnedCoupon[] = [];
+    const seenCouponIds = new Set<string>();
     for (const rawItem of list) {
       if (!rawItem || typeof rawItem !== 'object') continue;
       const c = rawItem as Partial<OwnedCoupon>;
       if (typeof c.id !== 'string' || !c.id.trim() || typeof c.title !== 'string' || !c.title.trim()) {
         continue;
       }
-      const itemId = typeof c.itemId === 'string' && c.itemId ? c.itemId : c.id;
+      const normalizedId = c.id.trim();
+      if (seenCouponIds.has(normalizedId)) {
+        continue;
+      }
+      const itemId = typeof c.itemId === 'string' && c.itemId ? c.itemId : normalizedId;
       if (REMOVED_LEGACY_COUPON_IDS.has(itemId)) {
         continue;
       }
+      seenCouponIds.add(normalizedId);
       const rarity: Rarity =
         typeof c.rarity === 'string' && VALID_RARITIES.has(c.rarity as Rarity)
           ? (c.rarity as Rarity)
           : 'rare';
       out.push({
-        id: c.id,
+        id: normalizedId,
         itemId,
         title: c.title,
         description: typeof c.description === 'string' ? c.description : '',
@@ -983,22 +1109,26 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
   const finalOwnedItems = Array.from(new Set(migratedOwned));
 
   const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-  const rawCustomFur = obj.appearance?.customFurColor;
+  const rawCustomFur = rawObj.appearance?.customFurColor;
   const sanitizedCustomFur =
     typeof rawCustomFur === 'string' && HEX_COLOR_RE.test(rawCustomFur.trim())
       ? rawCustomFur.trim().toUpperCase()
       : null;
 
-  const rawEarringSide = obj.appearance?.earringSide;
+  const rawEarringSide = rawObj.appearance?.earringSide;
   const sanitizedEarringSide: EarringSide =
     rawEarringSide === 'left' || rawEarringSide === 'right' || rawEarringSide === 'both'
       ? rawEarringSide
       : 'both';
 
+  // Если надетый ID предмета исчез или переименовался без маппинга в будущей версии —
+  // безопасно сбрасываем слот (undefined), чтобы KittenAvatar никогда не падал.
   const mapEquippedSlot = (val: unknown): string | undefined => {
-    if (typeof val !== 'string') return undefined;
-    const mapped = mapLegacyItemId(val);
-    return REMOVED_SVG_ITEM_IDS.has(mapped) ? undefined : mapped;
+    if (typeof val !== 'string' || !val.trim()) return undefined;
+    const mapped = mapLegacyItemId(val.trim());
+    if (REMOVED_SVG_ITEM_IDS.has(mapped)) return undefined;
+    if (!VALID_WARDROBE_ITEM_IDS.has(mapped)) return undefined;
+    return mapped;
   };
 
   const sanitizeEquippedRecord = (rawRec: unknown): EquippedItems => {
@@ -1027,24 +1157,23 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
     return out;
   };
 
-  const hydratedEquipped = sanitizeEquippedRecord(obj.equipped);
+  const hydratedEquipped = sanitizeEquippedRecord(rawObj.equipped);
 
   const hydratedSavedOutfits: Array<EquippedItems | null> = [0, 1, 2].map((idx) => {
-    const rawSlot = Array.isArray(obj.savedOutfits) ? obj.savedOutfits[idx] : null;
+    const rawSlot = Array.isArray(rawObj.savedOutfits) ? rawObj.savedOutfits[idx] : null;
     if (!rawSlot || typeof rawSlot !== 'object') return null;
     return sanitizeEquippedRecord(rawSlot);
   });
 
-  const shouldKeepSavedCalibration = obj.calibrationVersion === CURRENT_CALIBRATION_VERSION;
+  const shouldKeepSavedCalibration = rawObj.calibrationVersion === CURRENT_CALIBRATION_VERSION;
 
-  const savedSchemaVersion = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
   const hydratedCrtEnabled =
     savedSchemaVersion < 3
       ? true
-      : typeof obj.preferences?.crtEnabled === 'boolean'
-        ? obj.preferences.crtEnabled
-        : typeof obj.preferences?.ps1Mode === 'boolean'
-          ? obj.preferences.ps1Mode
+      : typeof rawObj.preferences?.crtEnabled === 'boolean'
+        ? rawObj.preferences.crtEnabled
+        : typeof rawObj.preferences?.ps1Mode === 'boolean'
+          ? rawObj.preferences.ps1Mode
           : true;
 
   const sanitizedCoupons = sanitizeCoupons(obj.coupons);
@@ -1074,16 +1203,18 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
   const scaledPetCap = applyIncomeMultiplier(PET_DAILY_COIN_CAP, hydratedLevel);
 
   // Инвентарь кейсов и одноразовая миграция стартового пака (5 обычных + 2 легендарных)
+  // Читаем из rawObj, чтобы deepMerge не подставил starterCasesGranted=true для старого сейва
   const rawCommonCases =
-    typeof obj.caseInventory?.common === 'number' && Number.isFinite(obj.caseInventory.common)
-      ? Math.max(0, Math.floor(obj.caseInventory.common))
-      : safeInt(obj.economy?.freeCases?.common_case, 0, 0);
+    typeof rawObj.caseInventory?.common === 'number' && Number.isFinite(rawObj.caseInventory.common)
+      ? Math.max(0, Math.floor(rawObj.caseInventory.common))
+      : safeInt(rawObj.economy?.freeCases?.common_case, 0, 0);
   const rawLegendaryCases =
-    typeof obj.caseInventory?.legendary === 'number' && Number.isFinite(obj.caseInventory.legendary)
-      ? Math.max(0, Math.floor(obj.caseInventory.legendary))
-      : safeInt(obj.economy?.freeCases?.legendary_case, 0, 0);
+    typeof rawObj.caseInventory?.legendary === 'number' &&
+    Number.isFinite(rawObj.caseInventory.legendary)
+      ? Math.max(0, Math.floor(rawObj.caseInventory.legendary))
+      : safeInt(rawObj.economy?.freeCases?.legendary_case, 0, 0);
 
-  const alreadyGrantedStarter = obj.starterCasesGranted === true;
+  const alreadyGrantedStarter = rawObj.starterCasesGranted === true;
   const finalCommonCases = alreadyGrantedStarter
     ? rawCommonCases
     : rawCommonCases + STARTER_COMMON_CASES;
@@ -1091,15 +1222,15 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
     ? rawLegendaryCases
     : rawLegendaryCases + STARTER_LEGENDARY_CASES;
 
-  const rawDailyDay = obj.dailyRewardDay;
+  const rawDailyDay = rawObj.dailyRewardDay;
   const validDailyDay =
     typeof rawDailyDay === 'number' && Number.isFinite(rawDailyDay)
       ? Math.max(1, Math.min(7, Math.floor(rawDailyDay)))
       : 1;
-  const rawLastDaily = obj.lastDailyClaimDate;
+  const rawLastDaily = rawObj.lastDailyClaimDate;
   const validLastDaily =
     typeof rawLastDaily === 'string' && DATE_KEY_RE.test(rawLastDaily) ? rawLastDaily : null;
-  const validDailyCycles = safeInt(obj.dailyCyclesCompleted, 0, 0);
+  const validDailyCycles = safeInt(rawObj.dailyCyclesCompleted, 0, 0);
 
   const merged: GameState = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1166,6 +1297,13 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
           ? obj.preferences.dualshockHaptics
           : true,
       turboCases: Boolean(obj.preferences?.turboCases),
+      ledStripColor:
+        obj.preferences?.ledStripColor === 'pink' ||
+        obj.preferences?.ledStripColor === 'cyan' ||
+        obj.preferences?.ledStripColor === 'amber' ||
+        obj.preferences?.ledStripColor === 'purple'
+          ? obj.preferences.ledStripColor
+          : 'purple',
     },
     appearance: {
       furPresetId:
@@ -1319,6 +1457,7 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
           ),
       ),
       hasRevealedMythic: Boolean(obj.achievementFlags?.hasRevealedMythic || hasMythicOwned),
+      foundFirstEasterEgg: Boolean(obj.achievementFlags?.foundFirstEasterEgg),
     },
     dailyRewardDay: validDailyDay,
     lastDailyClaimDate: validLastDaily,
@@ -1334,7 +1473,7 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
       gold: Boolean(obj.nyGiftBoxesClaimed?.gold),
     },
     nyStarterPackPending:
-      typeof obj.nyStarterPackPending === 'boolean' ? obj.nyStarterPackPending : false,
+      typeof rawObj.nyStarterPackPending === 'boolean' ? rawObj.nyStarterPackPending : false,
     valentineClaimed: {
       d12: Boolean(obj.valentineClaimed?.d12),
       d14: Boolean(obj.valentineClaimed?.d14),
@@ -1374,6 +1513,71 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
         )
       : [],
     march8RewardClaimed: Boolean(obj.march8RewardClaimed),
+    seenPhraseIds: Array.isArray(obj.seenPhraseIds)
+      ? Array.from(
+          new Set(
+            obj.seenPhraseIds.filter((id): id is string => typeof id === 'string' && id.length > 0),
+          ),
+        )
+      : [],
+    couponLastDropAt: {
+      dodo:
+        typeof obj.couponLastDropAt?.dodo === 'number' &&
+        Number.isFinite(obj.couponLastDropAt.dodo)
+          ? obj.couponLastDropAt.dodo
+          : null,
+      marmalade:
+        typeof obj.couponLastDropAt?.marmalade === 'number' &&
+        Number.isFinite(obj.couponLastDropAt.marmalade)
+          ? obj.couponLastDropAt.marmalade
+          : null,
+      massage:
+        typeof obj.couponLastDropAt?.massage === 'number' &&
+        Number.isFinite(obj.couponLastDropAt.massage)
+          ? obj.couponLastDropAt.massage
+          : null,
+    },
+    firstLegendaryCouponDone: Boolean(obj.firstLegendaryCouponDone),
+    dodoWonOnce: Boolean(obj.dodoWonOnce),
+    massageWonOnce: Boolean(obj.massageWonOnce),
+    introSeen: Boolean(obj.introSeen),
+    nyWelcomeShown: Boolean(obj.nyWelcomeShown || obj.nyWelcomeClaimed),
+    nyWelcomeClaimed: Boolean(obj.nyWelcomeClaimed || obj.nyWelcomeShown),
+    claimedGiftIds: (() => {
+      const ids = new Set<string>();
+      if (Array.isArray(obj.claimedGiftIds)) {
+        for (const rawId of obj.claimedGiftIds) {
+          if (typeof rawId === 'string' && rawId.trim().length > 0) {
+            ids.add(rawId.trim());
+          }
+        }
+      }
+      if (obj.nyWelcomeShown || obj.nyWelcomeClaimed) ids.add('ny_welcome');
+      if (obj.nyGiftBoxesClaimed?.red) ids.add('ny_box_red');
+      if (obj.nyGiftBoxesClaimed?.purple) ids.add('ny_box_purple');
+      if (obj.nyGiftBoxesClaimed?.gold) ids.add('ny_box_gold');
+      if (obj.valentineClaimed?.d12) ids.add('valentine_d12');
+      if (obj.valentineClaimed?.d14) ids.add('valentine_d14');
+      if (obj.valentineClaimed?.d15) ids.add('valentine_d15');
+      if (obj.march8RewardClaimed) ids.add('march8_bouquet');
+      if (Array.isArray(obj.claimedHolidayIds)) {
+        for (const hKey of obj.claimedHolidayIds) {
+          if (typeof hKey === 'string' && DATE_KEY_RE.test(hKey)) {
+            ids.add(`holiday_${hKey}`);
+          }
+        }
+      }
+      if (obj.teddyEasterEggFound) ids.add('easter_teddy');
+      if (obj.achievementFlags?.foundFirstEasterEgg) ids.add('easter_polaroid');
+      if (
+        Array.isArray(obj.claimedAchievementIds) &&
+        obj.claimedAchievementIds.includes('pet_marina_dog')
+      ) {
+        ids.add('easter_doggy');
+      }
+      return Array.from(ids);
+    })(),
+    teddyEasterEggFound: Boolean(obj.teddyEasterEggFound),
     lastUpdatedAt:
       typeof obj.lastUpdatedAt === 'number' && Number.isFinite(obj.lastUpdatedAt)
         ? obj.lastUpdatedAt
@@ -1387,3 +1591,163 @@ export function hydrateGameState(raw: unknown, now: Date = new Date()): GameStat
   const decayed = calculateTimeDecay(merged, now.getTime());
   return updateDailyStreak(decayed, now);
 }
+
+/**
+ * Алиас обратной совместимости: всегда делегирует в версионную `migrateSave()`.
+ */
+export function hydrateGameState(raw: unknown, now: Date = new Date()): GameState {
+  return migrateSave(raw, undefined, now);
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface LoadStorageResult {
+  state: GameState;
+  migrated: boolean;
+  recoveredFromBackup: boolean;
+  backupSaved: boolean;
+}
+
+function tryParsePlainObject(raw: string | null): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Загружает сохранение из хранилища с авто-резервной копией (`murrgrad_backup_last_good`)
+ * перед каждой миграцией и автоматическим восстановлением, если основной JSON повреждён.
+ */
+export function loadStateFromStorage(
+  storage: StorageLike | null | undefined,
+  now: Date = new Date(),
+): LoadStorageResult {
+  if (!storage) {
+    return {
+      state: createInitialGameState(now),
+      migrated: false,
+      recoveredFromBackup: false,
+      backupSaved: false,
+    };
+  }
+
+  let rawMain: string | null = null;
+  try {
+    rawMain = storage.getItem(STORAGE_KEY);
+  } catch {
+    return {
+      state: createInitialGameState(now),
+      migrated: false,
+      recoveredFromBackup: false,
+      backupSaved: false,
+    };
+  }
+
+  const parsedMain = tryParsePlainObject(rawMain);
+  if (rawMain !== null && parsedMain) {
+    const rawVersion =
+      typeof parsedMain.schemaVersion === 'number' && Number.isFinite(parsedMain.schemaVersion)
+        ? Math.floor(parsedMain.schemaVersion)
+        : 1;
+    const needsMigration =
+      rawVersion !== CURRENT_SCHEMA_VERSION ||
+      parsedMain.starterCasesGranted !== true ||
+      parsedMain.calibrationVersion !== CURRENT_CALIBRATION_VERSION;
+
+    let backupSaved = false;
+    if (needsMigration) {
+      try {
+        storage.setItem(BACKUP_STORAGE_KEY, rawMain);
+        backupSaved = true;
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
+    const migratedState = migrateSave(parsedMain, rawVersion, now);
+    if (needsMigration) {
+      try {
+        storage.setItem(STORAGE_KEY, JSON.stringify(migratedState));
+      } catch {
+        // Ignore storage write errors
+      }
+    } else {
+      // Гарантируем наличие последнего валидного бэкапа, если его ещё нет
+      try {
+        if (!storage.getItem(BACKUP_STORAGE_KEY)) {
+          storage.setItem(BACKUP_STORAGE_KEY, rawMain);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    return {
+      state: migratedState,
+      migrated: needsMigration,
+      recoveredFromBackup: false,
+      backupSaved,
+    };
+  }
+
+  // Если основной ключ отсутствует или битый — пробуем авто-восстановление из last_good бэкапа
+  let rawBackup: string | null = null;
+  try {
+    rawBackup = storage.getItem(BACKUP_STORAGE_KEY);
+  } catch {
+    rawBackup = null;
+  }
+
+  const parsedBackup = tryParsePlainObject(rawBackup);
+  if (parsedBackup) {
+    const backupVersion =
+      typeof parsedBackup.schemaVersion === 'number' && Number.isFinite(parsedBackup.schemaVersion)
+        ? Math.floor(parsedBackup.schemaVersion)
+        : 1;
+    const recovered = migrateSave(parsedBackup, backupVersion, now);
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(recovered));
+    } catch {
+      // Ignore storage write errors
+    }
+    return {
+      state: recovered,
+      migrated: true,
+      recoveredFromBackup: true,
+      backupSaved: false,
+    };
+  }
+
+  return {
+    state: createInitialGameState(now),
+    migrated: false,
+    recoveredFromBackup: false,
+    backupSaved: false,
+  };
+}
+
+/**
+ * Полностью удаляет основной сейв и автобэкап (используется Протоколом П1 «133722»).
+ */
+export function wipeAllSaveStorage(storage: StorageLike | null | undefined): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    storage.removeItem(BACKUP_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+

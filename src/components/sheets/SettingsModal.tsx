@@ -1,9 +1,11 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   Copy,
   Download,
   Eye,
   FastForward,
+  FileDown,
+  FileUp,
   FlaskConical,
   Gamepad2,
   Grid2x2,
@@ -20,6 +22,7 @@ import {
   EYE_COLOR_PRESETS,
   FUR_PRESETS,
 } from '../../config/assets';
+import {buildSaveFileName} from '../../game/saveBackup';
 import {useGameStore} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
 import {KittenCharacter} from '../KittenCharacter';
@@ -76,6 +79,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({isOpen, onClose}) =
     kind: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const backupFeedbackRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (backupFeedback && backupFeedbackRef.current) {
+      backupFeedbackRef.current.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    }
+  }, [backupFeedback]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -120,24 +131,73 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({isOpen, onClose}) =
     setExportedCode(code);
     const copied = await copyTextSafe(code);
     if (copied) {
-      showToast('Код скопирован! Сохрани его в Заметках 💾');
-      setBackupFeedback({kind: 'ok', text: 'Код скопирован в буфер обмена!'});
+      showToast('Код MURR1 скопирован! Сохрани его в Заметках 💾');
+      setBackupFeedback({kind: 'ok', text: 'Код сохранения скопирован в буфер обмена!'});
     } else {
       showToast('Код готов! Скопируй его из окна ниже 💾');
       setBackupFeedback({kind: 'ok', text: 'Код сформирован — выдели и скопируй его ниже.'});
     }
   };
 
-  const handleImportSave = () => {
-    const res = importSaveBackupCode(importInput);
+  const handleDownloadSaveFile = () => {
+    soundEngine.playUiConfirm(sfx);
+    const code = exportSaveBackupCode();
+    setExportedCode(code);
+    try {
+      const blob = new Blob([code], {type: 'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = buildSaveFileName();
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Файл сохранения .murr скачан 💾');
+      setBackupFeedback({kind: 'ok', text: 'Файл .murr сохранён на устройство!'});
+    } catch {
+      setBackupFeedback({
+        kind: 'err',
+        text: 'Не удалось скачать файл — используй кнопку копирования кода.',
+      });
+    }
+  };
+
+  const applyImportedText = (rawText: string) => {
+    const res = importSaveBackupCode(rawText, {reload: true});
     if (!res.ok) {
       soundEngine.playUiBack(sfx);
-      setBackupFeedback({kind: 'err', text: res.error ?? 'Неверный код сейва.'});
+      setBackupFeedback({kind: 'err', text: res.error ?? 'Неверный код сохранения.'});
       return;
     }
     soundEngine.playUiConfirm(sfx);
     setImportInput('');
-    setBackupFeedback({kind: 'ok', text: 'Сейв успешно восстановлен! 💜'});
+    setBackupFeedback({kind: 'ok', text: 'Сейв проверен и загружен! Перезагружаем... 💜'});
+  };
+
+  const handleImportSave = () => {
+    applyImportedText(importInput);
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 2_000_000) {
+      soundEngine.playUiBack(sfx);
+      setBackupFeedback({kind: 'err', text: 'Файл слишком большой — это не сохранение Муррграда.'});
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      applyImportedText(text);
+    };
+    reader.onerror = () => {
+      soundEngine.playUiBack(sfx);
+      setBackupFeedback({kind: 'err', text: 'Не удалось прочитать файл сохранения.'});
+    };
+    reader.readAsText(file, 'utf-8');
   };
 
   return (
@@ -611,7 +671,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({isOpen, onClose}) =
             </div>
           </section>
 
-          {/* 3. Секция «Карта памяти (Бэкап сейва)» */}
+          {/* 3. Секция «КАРТА ПАМЯТИ PS1» */}
           <section
             data-testid="memory-card-backup-section"
             aria-labelledby="memory-card-title"
@@ -620,35 +680,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({isOpen, onClose}) =
             <div className="flex items-center gap-2">
               <span className="ps1-btn-active inline-flex items-center gap-1.5 px-2.5 py-1 font-pixel-body text-[12px] font-bold text-white uppercase">
                 <HardDrive className="h-3.5 w-3.5 text-[#7dd3fc]" aria-hidden="true" />
-                <span id="memory-card-title">Карта памяти (Бэкап сейва) 💾</span>
+                <span id="memory-card-title">КАРТА ПАМЯТИ PS1 💾</span>
               </span>
             </div>
 
             <div className="ps1-module space-y-2.5 p-2.5">
               <Ps1Screws inset="tight" />
               <p className="font-pixel-body text-[12px] leading-snug text-[#cbb8eb]">
-                Сохрани код сейва в Заметках на iPhone, чтобы перенести монеты, шмот, купоны и
-                трофеи на другое устройство или после очистки Safari.
+                Полный перенос прогресса: монеты, уровень, гардероб, сеты 1–3, купоны, трофеи,
+                праздники и рекорды. Сохрани код в Заметках или скачай файл.
               </p>
 
-              {/* Экспорт */}
-              <button
-                type="button"
-                data-testid="export-save-btn"
-                onClick={() => void handleExportSave()}
-                className="ps1-btn-primary flex min-h-[42px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel-body text-[12.5px] font-bold text-white uppercase"
-              >
-                <Ps1Screws inset="tight" />
-                <Copy className="h-4 w-4" aria-hidden="true" />
-                <span>Экспорт кода</span>
-              </button>
+              {/* Экспорт: копировать код или скачать .murr */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  data-testid="export-save-btn"
+                  onClick={() => void handleExportSave()}
+                  className="ps1-btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel-body text-[12.5px] font-bold text-white uppercase"
+                >
+                  <Ps1Screws inset="tight" />
+                  <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Скопировать код сохранения</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="download-save-btn"
+                  onClick={handleDownloadSaveFile}
+                  className="ps1-btn flex min-h-[40px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel-body text-[12px] font-bold text-[#e9d5ff] uppercase"
+                >
+                  <FileDown className="h-4 w-4 shrink-0 text-[#7dd3fc]" aria-hidden="true" />
+                  <span>Скачать файл (.murr)</span>
+                </button>
+              </div>
 
               {exportedCode && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between font-pixel-body text-[11px] font-bold text-[#7dd3fc]">
                     <span className="inline-flex items-center gap-1">
                       <Download className="h-3 w-3" aria-hidden="true" />
-                      Твой код карты памяти:
+                      Код карты памяти (MURR1):
                     </span>
                     <button
                       type="button"
@@ -669,13 +741,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({isOpen, onClose}) =
                 </div>
               )}
 
-              {/* Импорт */}
+              {/* Импорт: вставить код или выбрать .murr / .json */}
               <div className="border-t border-white/10 pt-2.5">
                 <label
                   htmlFor="import-save-input"
                   className="mb-1.5 block font-pixel-body text-[11.5px] font-bold text-[#d8b4fe]"
                 >
-                  Восстановить прогресс из кода:
+                  Восстановить прогресс из кода или файла:
                 </label>
                 <textarea
                   id="import-save-input"
@@ -685,23 +757,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({isOpen, onClose}) =
                     setImportInput(e.target.value);
                     if (backupFeedback) setBackupFeedback(null);
                   }}
-                  placeholder="Вставь код MRG1:..."
+                  placeholder="Вставь код MURR1:..."
                   rows={2}
                   className="ps1-lcd w-full resize-none p-2 font-pixel-body text-[12px] leading-snug text-white placeholder-[#8e78b5] outline-none focus:border-[#e879f9]"
                 />
-                <button
-                  type="button"
-                  data-testid="import-save-btn"
-                  onClick={handleImportSave}
-                  className="ps1-btn mt-2 flex min-h-[42px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel-body text-[12.5px] font-bold text-[#faf5ff] uppercase"
-                >
-                  <Upload className="h-4 w-4 text-[#f0abfc]" aria-hidden="true" />
-                  <span>Импорт кода</span>
-                </button>
+                <div className="mt-2 space-y-2">
+                  <button
+                    type="button"
+                    data-testid="import-save-btn"
+                    onClick={handleImportSave}
+                    className="ps1-btn flex min-h-[44px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel-body text-[12.5px] font-bold text-[#faf5ff] uppercase"
+                  >
+                    <Upload className="h-4 w-4 shrink-0 text-[#f0abfc]" aria-hidden="true" />
+                    <span>Загрузить код сохранения</span>
+                  </button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".murr,.json,.txt,text/plain,application/json"
+                    data-testid="import-save-file-input"
+                    aria-label="Выбрать файл сохранения .murr или .json"
+                    onChange={handleImportFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    data-testid="import-save-file-btn"
+                    onClick={() => {
+                      soundEngine.playUiTick(sfx);
+                      fileInputRef.current?.click();
+                    }}
+                    className="ps1-btn flex min-h-[40px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel-body text-[12px] font-bold text-[#e9d5ff] uppercase"
+                  >
+                    <FileUp className="h-4 w-4 shrink-0 text-[#86efac]" aria-hidden="true" />
+                    <span>Загрузить из файла (.murr / .json)</span>
+                  </button>
+                </div>
               </div>
 
               {backupFeedback && (
                 <div
+                  ref={backupFeedbackRef}
                   role="status"
                   data-testid="backup-feedback-status"
                   className={`ps1-lcd px-2.5 py-2 font-pixel-body text-[12px] font-bold ${

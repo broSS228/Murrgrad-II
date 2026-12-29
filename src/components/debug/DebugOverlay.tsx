@@ -5,14 +5,15 @@ import {
   Gift,
   HeartPulse,
   RotateCcw,
+  ShieldAlert,
   Sparkles,
   Wrench,
   X,
 } from 'lucide-react';
 import {
-  advanceDevModeSequence,
   DEBUG_DATE_PRESETS,
   getGameDate,
+  isValidProtocolP1Code,
 } from '../../config/debug';
 import {
   COUPON_TEMPLATES,
@@ -20,6 +21,7 @@ import {
   RARITY_META,
   WARDROBE_ITEMS,
 } from '../../data/stage2Content';
+import {getSeenPhrasesProgress} from '../../game/catPhraseEngine';
 import {formatDateKey} from '../../game/gameLogic';
 import {getMarch8FoundCount, MARCH8_TOTAL_TULIPS} from '../../game/march8Event';
 import {
@@ -60,7 +62,6 @@ export const DebugOverlay: React.FC = () => {
     activeEventTheme,
     isDebugAuthOpen,
     isDebugMenuOpen,
-    openDebugAuth,
     closeDebugAuth,
     submitDebugKey,
     closeDebugMenu,
@@ -84,8 +85,12 @@ export const DebugOverlay: React.FC = () => {
     runDebugResetNyGiftBoxes,
     runDebugResetValentineEvent,
     runDebugResetMarch8Quest,
+    runDebugResetEasterEgg,
+    runDebugResetIntroAndWelcome,
+    runDebugResetCouponsState,
     runDebugTriggerAnim,
     runDebugFactoryReset,
+    runProtocolP1Wipe,
   } = useGameStore();
 
   const [passwordInput, setPasswordInput] = useState('');
@@ -94,9 +99,11 @@ export const DebugOverlay: React.FC = () => {
   const [skinCategory, setSkinCategory] = useState<DebugSkinCategory>('top');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [preserveCalibration, setPreserveCalibration] = useState(true);
+  const [protocolP1Open, setProtocolP1Open] = useState(false);
+  const [protocolP1Code, setProtocolP1Code] = useState('');
+  const [protocolP1Error, setProtocolP1Error] = useState<string | null>(null);
   const [debugStatusNote, setDebugStatusNote] = useState<string | null>(null);
 
-  const keyBufferRef = useRef('');
   const passwordRef = useRef<HTMLInputElement | null>(null);
   const statusTimerRef = useRef<number | null>(null);
   const focusTimerRef = useRef<number | null>(null);
@@ -113,33 +120,6 @@ export const DebugOverlay: React.FC = () => {
       }
     };
   }, []);
-
-  // Глобальный слушатель клавиатуры `devmode` (игнорирует фокус внутри input/textarea/select)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target) {
-        const tag = target.tagName;
-        if (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          target.isContentEditable
-        ) {
-          return;
-        }
-      }
-      const res = advanceDevModeSequence(keyBufferRef.current, e.key);
-      keyBufferRef.current = res.nextBuffer;
-      if (res.matched) {
-        openDebugAuth();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [openDebugAuth]);
 
   useEffect(() => {
     if (isDebugAuthOpen) {
@@ -158,6 +138,9 @@ export const DebugOverlay: React.FC = () => {
     if (isDebugMenuOpen) {
       setExactCoinsInput(String(state.economy.coins));
       setConfirmResetOpen(false);
+      setProtocolP1Open(false);
+      setProtocolP1Code('');
+      setProtocolP1Error(null);
     }
   }, [isDebugMenuOpen, state.economy.coins]);
 
@@ -186,6 +169,16 @@ export const DebugOverlay: React.FC = () => {
     if (!Number.isFinite(parsed) || parsed < 0) return;
     runDebugSetCoins(parsed);
     flashNote(`Монеты: ${Math.floor(parsed)}`);
+  };
+
+  const handleProtocolP1Submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isValidProtocolP1Code(protocolP1Code)) {
+      setProtocolP1Error('НЕВЕРНЫЙ КОД');
+      return;
+    }
+    setProtocolP1Error(null);
+    runProtocolP1Wipe();
   };
 
   const activeGameDateKey = formatDateKey(getGameDate());
@@ -768,6 +761,19 @@ export const DebugOverlay: React.FC = () => {
               >
                 Снять штампы ИСПОЛЬЗОВАНО ({usedCouponsCount})
               </button>
+
+              <button
+                type="button"
+                data-testid="debug-reset-coupons-btn"
+                onClick={() => {
+                  runDebugResetCouponsState();
+                  flashNote('КД и флаги купонов сброшены');
+                }}
+                className="mt-1.5 w-full rounded-xl border border-amber-400/40 bg-amber-500/15 py-1.5 text-[11px] font-extrabold text-amber-200 active:scale-95"
+              >
+                Сбросить КД и флаги купонов (1-й лег:{' '}
+                {state.firstLegendaryCouponDone ? 'да' : 'нет'})
+              </button>
             </section>
 
             {/* Секция 4: Анимации и отладка */}
@@ -827,6 +833,47 @@ export const DebugOverlay: React.FC = () => {
                     className="h-4 w-4 accent-pink-500"
                   />
                 </label>
+
+                {(() => {
+                  const phrasesProgress = getSeenPhrasesProgress(state.seenPhraseIds ?? []);
+                  return (
+                    <div
+                      data-testid="debug-phrases-counter"
+                      className="flex items-center justify-between rounded-xl border border-purple-400/25 bg-[#09070f] px-2.5 py-2 font-mono text-[11px] font-bold text-purple-200"
+                    >
+                      <span>Открыто фраз:</span>
+                      <span className="tabular-nums text-fuchsia-300">
+                        {phrasesProgress.seen} / {phrasesProgress.total}
+                      </span>
+                    </div>
+                  );
+                })()}
+
+                <button
+                  type="button"
+                  data-testid="debug-reset-easter-egg-btn"
+                  onClick={() => {
+                    runDebugResetEasterEgg();
+                    flashNote('Пасхалка полароида сброшена');
+                  }}
+                  className="w-full rounded-xl border border-amber-400/40 bg-amber-500/15 px-2.5 py-2 text-[11px] font-extrabold text-amber-200 active:scale-95"
+                >
+                  СБРОСИТЬ ПАСХАЛКУ (
+                  {state.achievementFlags.foundFirstEasterEgg ? 'найдена 💌' : 'не найдена'})
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="debug-reset-intro-btn"
+                  onClick={() => {
+                    runDebugResetIntroAndWelcome();
+                    flashNote('Интро и НГ-поздравление сброшены');
+                  }}
+                  className="w-full rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-2 text-[11px] font-extrabold text-fuchsia-200 active:scale-95"
+                >
+                  СБРОСИТЬ ИНТРО И НГ-ПОЗДРАВЛЕНИЕ (интро:{' '}
+                  {state.introSeen ? 'да' : 'нет'} · НГ: {state.nyWelcomeShown ? 'да' : 'нет'})
+                </button>
               </div>
             </section>
 
@@ -1075,8 +1122,106 @@ export const DebugOverlay: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Заметная красная кнопка полной очистки перед подарком */}
+              <button
+                type="button"
+                data-testid="debug-protocol-p1-btn"
+                onClick={() => {
+                  setProtocolP1Code('');
+                  setProtocolP1Error(null);
+                  setProtocolP1Open(true);
+                }}
+                className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-red-400 bg-red-600 py-2.5 font-mono text-xs font-black tracking-widest text-white uppercase shadow-[0_0_18px_rgba(239,68,68,0.45)] active:scale-95"
+              >
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ПРОТОКОЛ П1
+              </button>
             </section>
           </div>
+
+          {/* Модальное окно ввода кода для ПРОТОКОЛ П1 */}
+          {protocolP1Open && (
+            <div
+              data-testid="protocol-p1-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="ПРОТОКОЛ П1"
+              className="absolute inset-0 z-[99] flex items-center justify-center bg-black/80 px-5 backdrop-blur-[2px]"
+              onClick={() => setProtocolP1Open(false)}
+            >
+              <form
+                onSubmit={handleProtocolP1Submit}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[310px] rounded-2xl border-2 border-red-500/80 bg-[#18090d] p-4 shadow-[0_0_32px_rgba(239,68,68,0.35)]"
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-xs font-black tracking-wider text-red-400">
+                    <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                    ПРОТОКОЛ П1
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="protocol-p1-close"
+                    onClick={() => setProtocolP1Open(false)}
+                    aria-label="Закрыть окно Протокола П1"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <p className="mb-3 text-[11px] leading-snug font-semibold text-rose-200/90">
+                  Полная очистка всего прогресса, ачивок, настроек и симуляции даты перед
+                  подарком. Введите код доступа:
+                </p>
+
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  autoFocus
+                  data-testid="protocol-p1-input"
+                  aria-label="Код доступа Протокола П1"
+                  placeholder="Код доступа"
+                  value={protocolP1Code}
+                  onChange={(e) => {
+                    setProtocolP1Code(e.target.value);
+                    if (protocolP1Error) setProtocolP1Error(null);
+                  }}
+                  className="w-full rounded-xl border border-red-400/45 bg-[#0c0507] px-3 py-2 font-mono text-sm font-bold tracking-widest text-white outline-none focus:border-red-400"
+                />
+
+                {protocolP1Error && (
+                  <p
+                    data-testid="protocol-p1-error"
+                    role="alert"
+                    className="mt-2 rounded-lg border border-red-500/50 bg-red-600/20 px-2.5 py-1.5 text-center font-mono text-xs font-black tracking-wider text-red-300"
+                  >
+                    {protocolP1Error}
+                  </p>
+                )}
+
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    data-testid="protocol-p1-cancel"
+                    onClick={() => setProtocolP1Open(false)}
+                    className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2 text-xs font-bold text-slate-300 active:scale-95"
+                  >
+                    Отмена
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="protocol-p1-submit"
+                    className="flex-1 rounded-xl bg-red-600 py-2 font-mono text-xs font-black tracking-wider text-white uppercase active:scale-95"
+                  >
+                    СБРОСИТЬ ВСЁ
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
     </>

@@ -1,136 +1,84 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useState} from 'react';
+import {ASSETS, PS2_STATIC_ASSETS} from '../config/assets';
+import {
+  extractEarAccessory,
+  extractHeadAccessory,
+  getCachedEarAccessory,
+  getCachedHeadAccessory,
+} from '../utils/garmentExtractor';
 
 /**
- * Процедурная пиксельная 64×64 корона PS1 (Canvas) для мифического предмета `mythic_cyber_crown`.
- * Никаких внешних PNG — гарантированно чёткий рендер при любом масштабе (`imageRendering: 'pixelated'`).
+ * Извлекает и отображает плотно кадрированный 3D-спрайт головы или серёжек
+ * для карточек Шкафа, рулетки Кейсов и окна выигрыша (строго `imageRendering: 'pixelated'`).
  */
-export const MythicCyberCrownCanvas: React.FC<{className?: string}> = React.memo(
-  ({className = 'h-full w-full'}) => {
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export const ExtractedAccessoryThumb: React.FC<{
+  src: string;
+  mode: 'head' | 'ears';
+  alt: string;
+  className?: string;
+}> = React.memo(({src, mode, alt, className = 'h-[86%] w-[86%] object-contain'}) => {
+  const baseGinger = PS2_STATIC_ASSETS.kittenGinger;
 
-    useEffect(() => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, 64, 64);
+  const getCachedPreview = (): string | null => {
+    const cached =
+      mode === 'head'
+        ? getCachedHeadAccessory(src, baseGinger)
+        : getCachedEarAccessory(src, baseGinger, 'both');
+    return cached?.previewUrl ?? null;
+  };
 
-      const px = (x: number, y: number, w: number, h: number, color: string) => {
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, w, h);
-      };
+  const [previewUrl, setPreviewUrl] = useState<string | null>(() => getCachedPreview());
 
-      // Мягкая неоновая аура позади короны
-      px(10, 14, 44, 34, 'rgba(251, 191, 36, 0.14)');
-      px(14, 18, 36, 26, 'rgba(232, 121, 249, 0.14)');
+  useEffect(() => {
+    const cached =
+      mode === 'head'
+        ? getCachedHeadAccessory(src, baseGinger)
+        : getCachedEarAccessory(src, baseGinger, 'both');
+    if (cached?.previewUrl) {
+      setPreviewUrl(cached.previewUrl);
+      return;
+    }
 
-      // Тёмный пиксельный контур короны (#160824)
-      px(8, 42, 48, 8, '#160824');
-      px(10, 22, 8, 22, '#160824');
-      px(26, 12, 12, 32, '#160824');
-      px(46, 22, 8, 22, '#160824');
-      px(16, 28, 32, 16, '#160824');
+    let cancelled = false;
+    const task =
+      mode === 'head'
+        ? extractHeadAccessory(src, baseGinger)
+        : extractEarAccessory(src, baseGinger, 'both');
 
-      // Золотой корпус короны (основной тон #f59e0b + светлый #fde047 + тень #b45309)
-      px(10, 44, 44, 4, '#b45309');
-      px(10, 40, 44, 4, '#f59e0b');
-      px(12, 32, 40, 8, '#fbbf24');
+    void task
+      .then((res) => {
+        if (!cancelled) {
+          setPreviewUrl(res.previewUrl);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPreviewUrl(src);
+        }
+      });
 
-      // Левый зубец
-      px(12, 24, 4, 14, '#fbbf24');
-      px(12, 24, 2, 10, '#fef08a');
-      px(14, 20, 4, 4, '#fde047');
+    return () => {
+      cancelled = true;
+    };
+  }, [src, mode, baseGinger]);
 
-      // Центральный высокий зубец
-      px(28, 14, 8, 24, '#fbbf24');
-      px(28, 14, 3, 18, '#fef08a');
-      px(34, 16, 2, 16, '#d97706');
-      px(30, 10, 4, 4, '#fef08a');
+  const activeUrl = previewUrl ?? src;
 
-      // Правый зубец
-      px(48, 24, 4, 14, '#fbbf24');
-      px(48, 24, 2, 10, '#fef08a');
-      px(46, 20, 4, 4, '#fde047');
-
-      // Промежуточные малые зубцы
-      px(20, 28, 6, 10, '#f59e0b');
-      px(38, 28, 6, 10, '#f59e0b');
-
-      // Центральный пульсирующий аметист (#e879f9 + блик #ffffff)
-      px(29, 26, 6, 8, '#6b21a8');
-      px(30, 27, 4, 6, '#e879f9');
-      px(30, 27, 2, 2, '#ffffff');
-
-      // Боковые кристаллы (неон-циан и рубин)
-      px(16, 35, 4, 4, '#38bdf8');
-      px(16, 35, 2, 2, '#e0f2fe');
-      px(44, 35, 4, 4, '#fb7185');
-      px(44, 35, 2, 2, '#ffe4e6');
-
-      // Парящие пиксельные искры вокруг короны
-      px(6, 14, 2, 2, '#fde047');
-      px(56, 14, 2, 2, '#f0abfc');
-      px(31, 4, 2, 4, '#ffffff');
-      px(29, 6, 6, 2, '#fde047');
-    }, []);
-
-    return (
-      <canvas
-        ref={canvasRef}
-        width={64}
-        height={64}
-        aria-hidden="true"
-        style={{imageRendering: 'pixelated'}}
-        className={`pointer-events-none select-none drop-shadow-[0_0_8px_rgba(251,191,36,0.75)] ${className}`}
-      />
-    );
-  },
-);
-
-/**
- * Мифический нимб PS1 (`mythic_ps1_halo`): золотое свечение + орбита символов △ ○ ✕ □.
- */
-export const MythicPs1Halo: React.FC<{compact?: boolean}> = React.memo(({compact = false}) => (
-  <div
-    data-testid={compact ? undefined : 'layer-mythic-ps1-halo'}
-    aria-hidden="true"
-    className="pointer-events-none relative flex h-full w-full items-center justify-center"
-  >
-    {/* Золотое неоновое кольцо нимба */}
-    <div
-      className={`rounded-full border-2 border-[#fde047] shadow-[0_0_12px_rgba(251,191,36,0.9),inset_0_0_8px_rgba(232,121,249,0.65)] ${
-        compact ? 'h-8 w-12' : 'h-[34%] w-[92%]'
-      }`}
-      style={{
-        background:
-          'radial-gradient(ellipse at center, rgba(253,224,71,0.22) 0%, rgba(232,121,249,0.12) 60%, transparent 100%)',
-      }}
+  return (
+    <img
+      src={activeUrl}
+      alt={alt}
+      draggable={false}
+      style={{imageRendering: 'pixelated'}}
+      className={`select-none ${className}`}
     />
-    {/* Вращающаяся орбита пиксельных символов PlayStation */}
-    <div
-      className={`animate-mythic-orbit absolute inset-0 flex items-center justify-center font-pixel font-bold ${
-        compact ? 'text-[8px]' : 'text-[10px]'
-      }`}
-    >
-      <span className="absolute -top-0.5 left-1/2 -translate-x-1/2 text-[#34d399] drop-shadow-[0_0_6px_#34d399]">
-        △
-      </span>
-      <span className="absolute top-1/2 -right-0.5 -translate-y-1/2 text-[#fb7185] drop-shadow-[0_0_6px_#fb7185]">
-        ○
-      </span>
-      <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 text-[#38bdf8] drop-shadow-[0_0_6px_#38bdf8]">
-        ✕
-      </span>
-      <span className="absolute top-1/2 -left-0.5 -translate-y-1/2 text-[#e879f9] drop-shadow-[0_0_6px_#e879f9]">
-        □
-      </span>
-    </div>
-  </div>
-));
+  );
+});
 
 /**
- * Голографическая «Аура Призмы 1999» — задний слой свечения (`z-[8]` под котёнком).
+ * 3D-спрайт «Призма-Аура 1999» (`acc-neon-aura-99.webp`):
+ * рендерится напрямую за спиной котёнка (`z-[8]`), в ~1.25× крупнее силуэта,
+ * с плавным вращением (14s linear infinite) и неоновым `drop-shadow`.
  */
 export const MythicPrismAuraBack: React.FC = React.memo(() => (
   <div
@@ -138,47 +86,41 @@ export const MythicPrismAuraBack: React.FC = React.memo(() => (
     aria-hidden="true"
     className="pointer-events-none absolute inset-0 z-[8] flex items-center justify-center"
   >
-    <div
-      className="h-[84%] w-[84%] rounded-full opacity-75 blur-[10px]"
+    <img
+      src={ASSETS.items.mythic_prism_aura}
+      alt=""
+      draggable={false}
       style={{
-        background:
-          'conic-gradient(from 0deg, rgba(244,63,94,0.42), rgba(251,191,36,0.45), rgba(56,189,248,0.42), rgba(232,121,249,0.48), rgba(244,63,94,0.42))',
+        imageRendering: 'pixelated',
+        filter:
+          'drop-shadow(0 0 10px rgba(232, 121, 249, 0.72)) drop-shadow(0 0 20px rgba(56, 189, 248, 0.48))',
       }}
+      className="animate-aura-spin-14s h-[126%] w-[126%] max-w-none shrink-0 object-contain select-none"
     />
-    <div className="animate-mythic-orbit absolute h-[86%] w-[86%] rounded-full border border-dashed border-[#fde047]/65 shadow-[0_0_18px_rgba(232,121,249,0.55)]" />
   </div>
 ));
 
 /**
- * Голографическая «Аура Призмы 1999» — передний слой парящих пиксельных звёзд (`z-[46]`).
+ * 3D-спрайт второй Мифической ауры «Голо-Кристалл PS1» (`acc-holo-crystal.webp`):
+ * прозрачный спрайт без котика, плавно парит чуть выше и сбоку от котёнка с неоновым свечением.
  */
-export const MythicPrismAuraFront: React.FC = React.memo(() => (
+export const MythicHoloCrystalFloat: React.FC = React.memo(() => (
   <div
-    data-testid="layer-mythic-prism-aura-front"
+    data-testid="layer-mythic-holo-crystal"
     aria-hidden="true"
-    className="pointer-events-none absolute inset-0 z-[46]"
+    className="pointer-events-none absolute top-[2%] right-[-10%] z-[46] h-[38%] w-[38%]"
   >
-    <span className="animate-twinkle absolute top-[18%] left-[12%] font-pixel text-[9px] text-[#fde047] drop-shadow-[0_0_6px_#fde047]">
-      ✦
-    </span>
-    <span
-      className="animate-twinkle absolute top-[24%] right-[11%] font-pixel text-[10px] text-[#f0abfc] drop-shadow-[0_0_6px_#e879f9]"
-      style={{animationDelay: '0.5s'}}
-    >
-      ✧
-    </span>
-    <span
-      className="animate-twinkle absolute bottom-[26%] left-[10%] font-pixel text-[8px] text-[#7dd3fc] drop-shadow-[0_0_6px_#38bdf8]"
-      style={{animationDelay: '1.1s'}}
-    >
-      ✦
-    </span>
-    <span
-      className="animate-twinkle absolute right-[13%] bottom-[22%] font-pixel text-[9px] text-[#fb7185] drop-shadow-[0_0_6px_#fb7185]"
-      style={{animationDelay: '1.6s'}}
-    >
-      ✧
-    </span>
+    <img
+      src={ASSETS.items.mythic_holo_crystal}
+      alt=""
+      draggable={false}
+      style={{
+        imageRendering: 'pixelated',
+        filter:
+          'drop-shadow(0 0 9px rgba(56, 189, 248, 0.78)) drop-shadow(0 0 16px rgba(232, 121, 249, 0.62))',
+      }}
+      className="animate-crystal-float h-full w-full object-contain select-none"
+    />
   </div>
 ));
 
@@ -210,50 +152,91 @@ export const MythicClassifiedPreview: React.FC<{compact?: boolean}> = React.memo
 );
 
 /**
- * Миниатюра РАСКРЫТОГО мифического предмета (для Шкафа после разблокировки и окна выигрыша кейса).
+ * Миниатюра РАСКРЫТОГО мифического предмета (3D-спрайты `imageRendering: 'pixelated'`
+ * для Шкафа после разблокировки и окна выигрыша кейса).
  */
 export const MythicItemThumbnail: React.FC<{
   itemId: string;
   size?: 'sm' | 'lg';
 }> = React.memo(({itemId, size = 'sm'}) => {
   const isLg = size === 'lg';
+  const boxClass = isLg ? 'h-20 w-20' : 'h-full w-full';
 
   if (itemId === 'mythic_cyber_crown') {
     return (
-      <div className={isLg ? 'h-20 w-20' : 'h-12 w-12'}>
-        <MythicCyberCrownCanvas />
+      <div className={`flex items-center justify-center ${boxClass}`}>
+        <ExtractedAccessoryThumb
+          src={ASSETS.items.mythic_cyber_crown}
+          mode="head"
+          alt="Корона 1999"
+          className="h-[88%] w-[88%] object-contain drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+        />
       </div>
     );
   }
 
   if (itemId === 'mythic_ps1_halo') {
     return (
-      <div className={`relative flex items-center justify-center ${isLg ? 'h-20 w-20' : 'h-12 w-12'}`}>
-        <MythicPs1Halo compact={!isLg} />
+      <div className={`flex items-center justify-center ${boxClass}`}>
+        <ExtractedAccessoryThumb
+          src={ASSETS.items.mythic_ps1_halo}
+          mode="head"
+          alt="Нимб Первой Плойки"
+          className="animate-halo-float h-[88%] w-[88%] object-contain drop-shadow-[0_0_8px_rgba(253,224,71,0.85)]"
+        />
       </div>
     );
   }
 
   if (itemId === 'mythic_prism_aura') {
     return (
-      <div
-        className={`relative flex items-center justify-center rounded-full ${
-          isLg ? 'h-20 w-20' : 'h-11 w-11'
-        }`}
-        style={{
-          background:
-            'conic-gradient(from 0deg, #fb7185, #fde047, #38bdf8, #e879f9, #fb7185)',
-          boxShadow: '0 0 14px rgba(232,121,249,0.75)',
-        }}
-      >
-        <div className="flex h-[74%] w-[74%] items-center justify-center rounded-full bg-[#120722] font-pixel text-[12px] text-[#fde047]">
-          ✦
-        </div>
+      <div className={`flex items-center justify-center ${boxClass}`}>
+        <img
+          src={ASSETS.items.mythic_prism_aura}
+          alt="Призма-Аура 1999"
+          draggable={false}
+          style={{
+            imageRendering: 'pixelated',
+            filter: 'drop-shadow(0 0 8px rgba(232,121,249,0.75))',
+          }}
+          className="animate-aura-spin-14s h-[88%] w-[88%] object-contain select-none"
+        />
       </div>
     );
   }
 
-  // mythic_platinum_coupon или запасной голографический кристалл
+  if (itemId === 'mythic_holo_crystal') {
+    return (
+      <div className={`flex items-center justify-center ${boxClass}`}>
+        <img
+          src={ASSETS.items.mythic_holo_crystal}
+          alt="Голо-Кристалл PS1"
+          draggable={false}
+          style={{
+            imageRendering: 'pixelated',
+            filter: 'drop-shadow(0 0 8px rgba(56,189,248,0.8))',
+          }}
+          className="animate-crystal-float h-[88%] w-[88%] object-contain select-none"
+        />
+      </div>
+    );
+  }
+
+  if (itemId === 'graduation_dress') {
+    return (
+      <div className={`flex items-center justify-center overflow-hidden ${boxClass}`}>
+        <img
+          src={ASSETS.items.graduation_dress}
+          alt="Выпускница"
+          draggable={false}
+          style={{imageRendering: 'pixelated'}}
+          className="h-full w-full origin-[50%_72%] scale-[2.05] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.65)] select-none"
+        />
+      </div>
+    );
+  }
+
+  // coupon_dodo_pizza
   return (
     <div
       className={`ps1-rarity-mythic flex items-center justify-center rounded-[3px] bg-gradient-to-br from-[#3b0d2f] via-[#27104a] to-[#3f2808] ${
@@ -261,7 +244,7 @@ export const MythicItemThumbnail: React.FC<{
       }`}
     >
       <span aria-hidden="true" className="drop-shadow-[0_0_8px_rgba(253,224,71,0.85)]">
-        💎
+        {itemId === 'coupon_dodo_pizza' ? '🍕' : '💎'}
       </span>
     </div>
   );

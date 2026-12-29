@@ -1,7 +1,15 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {PS2_STATIC_ASSETS} from '../config/assets';
+import {PS2_STATIC_ASSETS, type RoomAssetKey} from '../config/assets';
 import {
-  preloadAllGameAssets,
+  BOOT_TURNTABLE_ASSET_KEYS,
+  BOOT_TURNTABLE_FRAMES,
+  BOOT_TURNTABLE_INTERVAL_MS,
+  getNextTurntableFrameIndex,
+} from '../game/bootTurntable';
+import type {EquippedItems} from '../game/gameLogic';
+import type {EventThemeId} from '../game/newYearEvent';
+import {
+  preloadCriticalAssets,
   preloadPriorityImage,
   type BootPreloadProgress,
 } from '../utils/assetPreloader';
@@ -9,17 +17,25 @@ import {soundEngine} from '../utils/soundEngine';
 import {Ps1Screws} from './ui/Ps1Hardware';
 
 interface PS1BootScreenProps {
-  equippedTopId?: string;
+  activeRoom: RoomAssetKey;
+  activeEventTheme: EventThemeId;
+  isNight: boolean;
+  furPresetId: string;
+  equipped: EquippedItems;
   soundEnabled: boolean;
   onEnterGame: () => void;
 }
 
 const TOTAL_SEGMENTS = 16;
-const BOOT_FAILSAFE_TIMEOUT_MS = 16_000;
-const APP_VERSION_LABEL = 'Версия: 1.0.0 (Бета)';
+const BOOT_FAILSAFE_TIMEOUT_MS = 6_000;
+const APP_VERSION_LABEL = 'v1.0 · Для Мариночки 💜';
 
 export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
-  equippedTopId,
+  activeRoom,
+  activeEventTheme,
+  isNight,
+  furPresetId,
+  equipped,
   soundEnabled,
   onEnterGame,
 }) => {
@@ -32,20 +48,26 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
   });
   const [isReady, setIsReady] = useState<boolean>(false);
   const [isFadingOut, setIsFadingOut] = useState<boolean>(false);
-  const [kittenLoaded, setKittenLoaded] = useState<boolean>(false);
+  const [turntableReady, setTurntableReady] = useState<boolean>(false);
+  const [frameIndex, setFrameIndex] = useState<number>(0);
   const startedRef = useRef<boolean>(false);
+  const enterTimerRef = useRef<number | null>(null);
 
-  const kittenPreviewSrc = PS2_STATIC_ASSETS.kittenGinger;
+  const turntableAssetUrls = BOOT_TURNTABLE_ASSET_KEYS.map((key) => PS2_STATIC_ASSETS[key]);
 
   useEffect(() => {
     let active = true;
 
-    // Приоритетная подгрузка базового спрайта котёнка в первые ~50 мс
-    void preloadPriorityImage(kittenPreviewSrc).then(() => {
-      if (active) setKittenLoaded(true);
+    // Приоритетная подгрузка всех 5 ракурсов 360°-вертушки котёнка в память (с подстраховкой)
+    const turntableFallbackTimer = window.setTimeout(() => {
+      if (active) setTurntableReady(true);
+    }, 1500);
+    void Promise.all(turntableAssetUrls.map((src) => preloadPriorityImage(src))).then(() => {
+      window.clearTimeout(turntableFallbackTimer);
+      if (active) setTurntableReady(true);
     });
 
-    // Страховочный таймер, чтобы загрузочный экран никогда не завис навсегда
+    // Страховочный таймер (6 сек), чтобы загрузочный экран никогда не завис навсегда
     const failsafeTimer = window.setTimeout(() => {
       if (!active) return;
       setProgress((prev) => ({
@@ -56,10 +78,19 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
       setIsReady(true);
     }, BOOT_FAILSAFE_TIMEOUT_MS);
 
-    void preloadAllGameAssets(equippedTopId, (p) => {
-      if (!active) return;
-      setProgress(p);
-    }).then(() => {
+    void preloadCriticalAssets(
+      {
+        activeRoom,
+        activeEventTheme,
+        isNight,
+        furPresetId,
+        equipped,
+      },
+      (p) => {
+        if (!active) return;
+        setProgress(p);
+      },
+    ).then(() => {
       if (!active) return;
       window.clearTimeout(failsafeTimer);
       setProgress((prev) => ({
@@ -72,10 +103,30 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
 
     return () => {
       active = false;
+      window.clearTimeout(turntableFallbackTimer);
       window.clearTimeout(failsafeTimer);
     };
     // Only run once on initial boot
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Плавная 8-кадровая 360°-вертушка котёнка (~240 мс на кадр, полный круг ~1.92 сек)
+  // Запускается только после предзагрузки ракурсов в память, чтобы исключить мигание на холодном кэше
+  useEffect(() => {
+    if (!turntableReady) return;
+    const timer = window.setInterval(() => {
+      setFrameIndex((prev) => getNextTurntableFrameIndex(prev));
+    }, BOOT_TURNTABLE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [turntableReady]);
+
+  useEffect(() => {
+    return () => {
+      if (enterTimerRef.current !== null) {
+        window.clearTimeout(enterTimerRef.current);
+        enterTimerRef.current = null;
+      }
+    };
   }, []);
 
   const handleStart = () => {
@@ -84,7 +135,8 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
     soundEngine.unlockAudio();
     soundEngine.playPs1BootChime(soundEnabled);
     setIsFadingOut(true);
-    window.setTimeout(() => {
+    enterTimerRef.current = window.setTimeout(() => {
+      enterTimerRef.current = null;
       onEnterGame();
     }, 320);
   };
@@ -99,7 +151,7 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
       }`}
       role="dialog"
       aria-modal="true"
-      aria-label="Загрузка системы Муррград PS1 Edition"
+      aria-label="Загрузка системы Муррград"
     >
       {/* Subtle CRT scanlines on boot screen */}
       <div
@@ -171,67 +223,45 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
             className="pointer-events-none absolute bottom-5 left-1/2 h-3.5 w-[72px] -translate-x-1/2 rounded-full bg-[#090312]/80 blur-[3px]"
           />
 
-          {/* Volumetric 3D Rotating Kitten Card (Front + Depth Plate + Darkened Back Silhouette) */}
+          {/* 8-ракурсная 360°-вертушка котёнка: все кадры в памяти, без CSS rotateY и без затемнения */}
           <div
             data-testid="boot-kitten-spinner"
-            className={`boot-kitten-spin-3d relative z-10 -mt-2 h-[126px] w-[126px] transition-opacity duration-200 ${
-              kittenLoaded ? 'opacity-100' : 'opacity-90'
+            data-turntable-frame={BOOT_TURNTABLE_FRAMES[frameIndex].index}
+            data-turntable-angle={BOOT_TURNTABLE_FRAMES[frameIndex].angleDeg}
+            className={`boot-kitten-hover relative z-10 -mt-2 h-[126px] w-[126px] transition-opacity duration-200 ${
+              turntableReady ? 'opacity-100' : 'opacity-95'
             }`}
           >
-            {/* Front Face */}
-            <div
-              className="absolute inset-0 flex items-center justify-center"
-              style={{
-                transform: 'translateZ(2.5px)',
-                backfaceVisibility: 'hidden',
-                WebkitBackfaceVisibility: 'hidden',
-              }}
-            >
-              <img
-                src={kittenPreviewSrc}
-                alt="3D-модель котёнка Муррграда"
-                draggable={false}
-                onLoad={() => setKittenLoaded(true)}
-                className="h-full w-full object-contain drop-shadow-[0_6px_12px_rgba(168,85,247,0.45)] select-none [image-rendering:pixelated]"
-              />
-            </div>
-
-            {/* Volumetric Mid-Depth Rim Plate (prevents flat zero-width flicker at 90°/270°) */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center"
-              style={{transform: 'translateZ(0px)'}}
-            >
-              <img
-                src={kittenPreviewSrc}
-                alt=""
-                draggable={false}
-                className="h-full w-full object-contain opacity-85 brightness-[0.34] saturate-150 select-none [image-rendering:pixelated]"
-              />
-            </div>
-
-            {/* Back Face (softly shaded PS1 back-side silhouette for 90°–270°) */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center"
-              style={{
-                transform: 'rotateY(180deg) translateZ(2.5px)',
-                backfaceVisibility: 'hidden',
-                WebkitBackfaceVisibility: 'hidden',
-              }}
-            >
-              <img
-                src={kittenPreviewSrc}
-                alt=""
-                draggable={false}
-                className="h-full w-full object-contain brightness-[0.64] contrast-[1.08] saturate-[0.9] drop-shadow-[0_0_10px_rgba(192,132,252,0.5)] select-none [image-rendering:pixelated]"
-              />
-            </div>
+            {BOOT_TURNTABLE_FRAMES.map((frame) => {
+              const isCurrent = frame.index === frameIndex;
+              return (
+                <div
+                  key={frame.angleDeg}
+                  aria-hidden={!isCurrent}
+                  className={`pointer-events-none absolute inset-0 flex items-center justify-center ${
+                    isCurrent ? 'visible opacity-100' : 'invisible opacity-0'
+                  }`}
+                >
+                  <img
+                    src={PS2_STATIC_ASSETS[frame.assetKey]}
+                    alt={isCurrent ? '3D-модель котёнка Муррграда' : ''}
+                    draggable={false}
+                    loading="eager"
+                    decoding="sync"
+                    style={{
+                      imageRendering: 'pixelated',
+                      transform: frame.mirrorX ? 'scaleX(-1)' : undefined,
+                    }}
+                    className="h-full w-full object-contain drop-shadow-[0_6px_12px_rgba(168,85,247,0.45)] select-none"
+                  />
+                </div>
+              );
+            })}
           </div>
 
           {/* Corner HUD badge inside preview */}
           <span className="pointer-events-none absolute right-2 bottom-1.5 font-pixel text-[6.5px] text-[#c084fc]/85">
-            3D MODEL · 60FPS
+            3D MODEL · 360°
           </span>
         </div>
 
@@ -239,8 +269,11 @@ export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
         <h1 className="font-pixel text-[15px] tracking-wider text-white drop-shadow-[0_2px_0_#3b0764]">
           МУРРГРАД
         </h1>
-        <div className="mt-1 font-pixel text-[9px] tracking-widest text-[#e879f9]">
-          [PS1 EDITION]
+        <div
+          data-testid="boot-subtitle"
+          className="mt-1.5 whitespace-nowrap font-pixel-body text-[12px] font-bold tracking-wide text-[#e879f9] drop-shadow-[0_0_8px_rgba(232,121,249,0.4)]"
+        >
+          Ваш персональный котёнок
         </div>
 
         {/* Segmented PS1 Progress Bar */}

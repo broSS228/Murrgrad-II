@@ -28,6 +28,10 @@ import {
   MARINA_COMPLIMENTS,
   type FoodItem,
 } from '../data/gameContent';
+import {
+  pickEquippedRoomReaction,
+  pickOutfitEquipReaction,
+} from '../data/outfitReactions';
 import type {CaseDefinition, CaseId, CaseLootEntry, CouponTemplate, WardrobeSlot} from '../data/stage2Content';
 import {
   debugAddCoins,
@@ -45,34 +49,50 @@ import {
   debugSetZeroEnergy,
   debugToggleOwnedItem,
   debugUnlockAllWardrobe,
+  rollDebugLegendaryLoot,
+  rollDebugMythicLoot,
 } from '../game/debugLogic';
 import {
+  getSpeechDurationMs,
+  pickNextCatPhrase,
+  type CatPhraseTrigger,
+} from '../game/catPhraseEngine';
+import {
+  appendUniqueId,
   applyDogTapAction,
   applyFeedAction,
   applyPetAction,
+  BACKUP_STORAGE_KEY,
   calculateTimeDecay,
+  caseIdToType,
   createDefaultLayerCalibration,
   createInitialGameState,
   getIncomeMultiplier,
-  hydrateGameState,
   isKittenSulky,
+  loadStateFromStorage,
   pickNextCompliment,
   resolveKittenMood,
-  resolveTheme,
   STORAGE_KEY,
   updateDailyStreak,
+  wipeAllSaveStorage,
   type CaseTypeKey,
   type EquippedItems,
   type GameState,
   type KittenAppearance,
   type LayerCalibrationKey,
   type LayerOffset,
+  type LedStripColorId,
   type NavTabId,
   type OwnedCoupon,
   type ResolvedTheme,
   type SleepPhase,
-  type ThemePreference,
 } from '../game/gameLogic';
+import {
+  maybePickTeddyWhisper,
+  TEDDY_FIRST_TAP_DURATION_MS,
+  TEDDY_FIRST_TAP_LINE,
+  TEDDY_WHISPER_DURATION_MS,
+} from '../game/teddyLogic';
 import {
   applyActivateCoupon,
   applyArkanoidFinish,
@@ -84,6 +104,8 @@ import {
   applySuikaFinish,
   applyToggleEquip,
   getArcadeEnergyCost,
+  rollCaseLoot,
+  rollLegendaryCaseWithCoupons,
   type ApplyCaseOpenOptions,
   type ArcadeGameId,
   type BuyCaseResult,
@@ -102,7 +124,9 @@ import {
 } from '../game/stage3Logic';
 import {
   applyClaimNyGiftBox,
+  applyCompleteNyWelcome,
   debugResetNyGiftBoxes,
+  NY_WELCOME_GIFT_ID,
   resolveEventTheme,
   type EventThemeId,
   type EventThemeOverride,
@@ -194,6 +218,9 @@ interface GameStoreContextValue {
   setIsMusicPlaying: (playing: boolean) => void;
   isSettingsOpen: boolean;
   setIsSettingsOpen: (open: boolean) => void;
+  isPolaroidOpen: boolean;
+  setIsPolaroidOpen: (open: boolean) => void;
+  teddyBubbleText: string | null;
   assetsReady: boolean;
   customSprites: Record<string, string>;
   setCustomSprite: (slotKey: string, dataUrl: string) => void;
@@ -201,12 +228,13 @@ interface GameStoreContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
   // Stage 1 actions
-  petKitten: (relX?: number, relY?: number) => void;
+  petKitten: (relX?: number, relY?: number, skipSpeech?: boolean) => void;
   feedKitten: (food: FoodItem) => {ok: boolean; message?: string};
   tapDoggy: () => void;
+  tapTeddyBear: () => void;
+  cycleLedStripColor: () => LedStripColorId;
+  discoverFirstEasterEgg: () => boolean;
   switchRoom: (room?: RoomAssetKey) => void;
-  toggleDayNight: () => void;
-  setThemePreference: (pref: ThemePreference) => void;
   toggleSleep: () => void;
   wakeUpFromBed: () => void;
   toggleSound: () => void;
@@ -241,6 +269,10 @@ interface GameStoreContextValue {
   ) => {baseCoins: number; multiplier: number; coinsEarned: number; xpGain: number; isNewRecord: boolean};
   buyCase: (type: CaseTypeKey, qty?: number) => BuyCaseResult;
   consumeCaseFromInventory: (type: CaseTypeKey) => boolean;
+  openCaseFromInventoryAtomic: (
+    caseDef: CaseDefinition,
+  ) => {ok: true; wonLoot: CaseLootEntry; outcome: CaseOpenOutcome} | {ok: false};
+  announceCaseOutcome: (outcome: CaseOpenOutcome) => void;
   openCaseWithResult: (
     caseDef: CaseDefinition,
     wonLoot: CaseLootEntry,
@@ -273,7 +305,10 @@ interface GameStoreContextValue {
   claimActiveHolidayGift: () => {ok: boolean; coinsAwarded: number; title?: string};
   claimAchievement: (achievementId: AchievementId) => {ok: boolean; coinsAwarded: number};
   exportSaveBackupCode: () => string;
-  importSaveBackupCode: (rawCode: string) => {ok: boolean; error?: string};
+  importSaveBackupCode: (
+    rawCode: string,
+    options?: {reload?: boolean},
+  ) => {ok: boolean; error?: string};
   // Hidden Debug Menu state & actions
   debugFlags: DebugFlags;
   isDebugAuthOpen: boolean;
@@ -304,8 +339,14 @@ interface GameStoreContextValue {
   runDebugResetNyGiftBoxes: () => void;
   runDebugResetValentineEvent: () => void;
   runDebugResetMarch8Quest: () => void;
+  completeIntro: () => void;
+  completeNyWelcome: () => void;
+  runDebugResetEasterEgg: () => void;
+  runDebugResetIntroAndWelcome: () => void;
+  runDebugResetCouponsState: () => void;
   runDebugTriggerAnim: (anim: DebugAnimAction) => void;
   runDebugFactoryReset: (preserveCalibration: boolean) => void;
+  runProtocolP1Wipe: () => void;
 }
 
 interface GameStoreBridge {
@@ -333,23 +374,7 @@ const GameStoreBridgeContext = createContext<GameStoreBridge | null>(null);
 function loadPersistedState(): GameState {
   const now = getGameDate();
   if (typeof window === 'undefined') return createInitialGameState(now);
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialGameState(now);
-    const parsed = JSON.parse(raw);
-    const hydrated = hydrateGameState(parsed, now);
-    // Если сработала одноразовая миграция стартового пака кейсов — сразу фиксируем в localStorage
-    if (parsed && typeof parsed === 'object' && parsed.starterCasesGranted !== true) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrated));
-      } catch {
-        // Ignore storage write failures
-      }
-    }
-    return hydrated;
-  } catch {
-    return createInitialGameState(now);
-  }
+  return loadStateFromStorage(window.localStorage, now).state;
 }
 
 function randomFrom<T>(list: readonly T[]): T {
@@ -375,6 +400,8 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const [isMusicOpen, setIsMusicOpen] = useState<boolean>(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isPolaroidOpen, setIsPolaroidOpen] = useState<boolean>(false);
+  const [teddyBubbleText, setTeddyBubbleText] = useState<string | null>(null);
   const [isNyGiftsOpen, setIsNyGiftsOpen] = useState<boolean>(false);
   const [isValentineEventOpen, setIsValentineEventOpen] = useState<boolean>(false);
   const [isMarch8ModalOpen, setIsMarch8ModalOpen] = useState<boolean>(false);
@@ -399,6 +426,11 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const idCounterRef = useRef<number>(1);
   const stateRef = useRef<GameState>(state);
   stateRef.current = state;
+  const debugEventThemeRef = useRef<EventThemeOverride>(debugFlags.eventThemeOverride);
+  debugEventThemeRef.current = debugFlags.eventThemeOverride;
+  const isSpeechVisibleRef = useRef<boolean>(isSpeechVisible);
+  isSpeechVisibleRef.current = isSpeechVisible;
+  const lastPhraseIdRef = useRef<string | null>(null);
   const sleepPhaseRef = useRef<SleepPhase>(sleepPhase);
   sleepPhaseRef.current = sleepPhase;
   const speechTimerRef = useRef<number | null>(null);
@@ -410,7 +442,27 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const dogTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const sleepPhaseTimerRef = useRef<number | null>(null);
+  const teddyBubbleTimerRef = useRef<number | null>(null);
   const floatingTimersRef = useRef<Set<number>>(new Set());
+
+  const clearTeddyBubble = useCallback(() => {
+    if (teddyBubbleTimerRef.current !== null) {
+      window.clearTimeout(teddyBubbleTimerRef.current);
+      teddyBubbleTimerRef.current = null;
+    }
+    setTeddyBubbleText(null);
+  }, []);
+
+  const showTeddyBubble = useCallback((text: string, durationMs: number) => {
+    setTeddyBubbleText(text);
+    if (teddyBubbleTimerRef.current !== null) {
+      window.clearTimeout(teddyBubbleTimerRef.current);
+    }
+    teddyBubbleTimerRef.current = window.setTimeout(() => {
+      setTeddyBubbleText(null);
+      teddyBubbleTimerRef.current = null;
+    }, durationMs);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -465,6 +517,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
         dogTimerRef,
         toastTimerRef,
         sleepPhaseTimerRef,
+        teddyBubbleTimerRef,
       ];
       for (const ref of refs) {
         if (ref.current !== null) {
@@ -522,7 +575,9 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     }
     dirtySaveRef.current = false;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
+      const serialized = JSON.stringify(stateRef.current);
+      window.localStorage.setItem(STORAGE_KEY, serialized);
+      window.localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
     } catch {
       // Ignore private-mode storage quota failures
     }
@@ -591,7 +646,14 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     };
   }, [commitState]);
 
-  const showSpeech = useCallback((text: string, durationMs = 5200) => {
+  const showSpeech = useCallback((text: string, durationMs?: number) => {
+    const autoDuration = getSpeechDurationMs(text);
+    const effectiveDuration =
+      durationMs !== undefined
+        ? durationMs < 2000
+          ? durationMs
+          : Math.max(durationMs, autoDuration)
+        : autoDuration;
     setSpeechText(text);
     setIsSpeechVisible(true);
     if (speechTimerRef.current) {
@@ -600,8 +662,41 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     speechTimerRef.current = window.setTimeout(() => {
       setIsSpeechVisible(false);
       speechTimerRef.current = null;
-    }, durationMs);
+    }, effectiveDuration);
   }, []);
+
+  const speakShufflePhrase = useCallback(
+    (trigger: CatPhraseTrigger, baseState?: GameState): GameState => {
+      const current = baseState ?? stateRef.current;
+      // Изредка в комнате котёнок сам комментирует надетый на него особый шмот/серьги/ауру
+      if ((trigger === 'pet' || trigger === 'idle') && Math.random() < 0.25) {
+        const outfitComment = pickEquippedRoomReaction(current.equipped);
+        if (outfitComment) {
+          showSpeech(outfitComment, getSpeechDurationMs(outfitComment));
+          return current;
+        }
+      }
+      const now = getGameDate();
+      const eventTheme = resolveEventTheme(now, debugEventThemeRef.current);
+      const picked = pickNextCatPhrase({
+        trigger,
+        activeRoom: current.preferences.activeRoom,
+        activeEventTheme: eventTheme,
+        stats: current.stats,
+        gameDate: now,
+        easterEggFound: Boolean(current.achievementFlags.foundFirstEasterEgg),
+        seenPhraseIds: current.seenPhraseIds ?? [],
+        lastPhraseId: lastPhraseIdRef.current,
+      });
+      lastPhraseIdRef.current = picked.phrase.id;
+      showSpeech(picked.phrase.text, getSpeechDurationMs(picked.phrase.text));
+      return {
+        ...current,
+        seenPhraseIds: picked.nextSeenPhraseIds,
+      };
+    },
+    [showSpeech],
+  );
 
   const spawnFloating = useCallback(
     (text: string, kind: FloatingFeedback['kind'], x = 50, y = 45) => {
@@ -652,44 +747,25 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       const current = stateRef.current;
-      const holiday = getActiveHolidayEvent(getGameDate());
       if (transientMood === 'hyper') {
-        showSpeech(randomFrom(KITTEN_QUOTES.hyper), 4200);
+        showSpeech(randomFrom(KITTEN_QUOTES.hyper), 4600);
       } else if (current.preferences.isSleeping) {
-        showSpeech(randomFrom(KITTEN_QUOTES.sleep), 4500);
+        showSpeech(randomFrom(KITTEN_QUOTES.sleep), 4600);
       } else if (isKittenSulky(current.stats)) {
         showSpeech(randomFrom(KITTEN_QUOTES.sulky), 5500);
-      } else if (holiday && Math.random() < 0.6) {
-        showSpeech(randomFrom(holiday.kittenQuotes), 5600);
       } else {
-        showSpeech(randomFrom(KITTEN_QUOTES.idle), 5200);
+        const nextWithSeen = speakShufflePhrase('idle', current);
+        commitState(nextWithSeen);
       }
     }, 14_000);
     return () => window.clearInterval(timer);
-  }, [showSpeech, transientMood]);
+  }, [commitState, showSpeech, speakShufflePhrase, transientMood]);
 
-  const resolvedTheme: ResolvedTheme = useMemo(
-    () => resolveTheme(state.preferences.themePreference, gameDate),
-    [state.preferences.themePreference, gameDate],
-  );
+  // В игре всегда активна только светлая дневная тема — без затемнения комнаты
+  const resolvedTheme: ResolvedTheme = 'day';
 
-  // Sync Tailwind dark class on documentElement & track «Ночная смена» achievement
   useEffect(() => {
-    const root = document.documentElement;
-    if (resolvedTheme === 'night') {
-      root.classList.add('dark');
-      if (!stateRef.current.achievementFlags.visitedNightMode) {
-        commitState({
-          ...stateRef.current,
-          achievementFlags: {
-            ...stateRef.current.achievementFlags,
-            visitedNightMode: true,
-          },
-        });
-      }
-    } else {
-      root.classList.remove('dark');
-    }
+    document.documentElement.classList.remove('dark');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute(
@@ -700,10 +776,10 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
             ? '#2c0e22'
             : activeEventTheme === 'march8'
               ? '#0f2d29'
-              : '#140b24',
+              : '#12091f',
       );
     }
-  }, [resolvedTheme, activeEventTheme, commitState]);
+  }, [activeEventTheme]);
 
   const clearSleepPhaseTimer = useCallback(() => {
     if (sleepPhaseTimerRef.current) {
@@ -719,7 +795,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   }, [state, transientMood, sleepPhase]);
 
   const petKitten = useCallback(
-    (relX = 50, relY = 46) => {
+    (relX = 50, relY = 46, skipSpeech = false) => {
       const current = stateRef.current;
       const soundOn = current.preferences.soundEnabled;
       const result = applyPetAction(current, Math.random(), getGameDate().getTime());
@@ -727,7 +803,14 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       if (sleepPhaseRef.current !== 'awake') {
         setSleepPhase('awake');
       }
-      commitState(result.nextState);
+
+      let nextStateToCommit = result.nextState;
+      const shouldSpeakNow =
+        !skipSpeech && !result.leveledUp && (!isSpeechVisibleRef.current || Math.random() < 0.72);
+      if (shouldSpeakNow) {
+        nextStateToCommit = speakShufflePhrase('pet', result.nextState);
+      }
+      commitState(nextStateToCommit);
 
       setPetBounceTick((t) => t + 1);
       setTemporaryMood('happy', 1900);
@@ -745,11 +828,24 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
           `Ура, Котя! У нас ${result.nextState.progression.friendshipLevel} уровень дружбы (×${getIncomeMultiplier(result.nextState.progression.friendshipLevel).toFixed(2)} 🪙) 💜✨`,
           5600,
         );
-      } else if (Math.random() < 0.45) {
-        showSpeech(randomFrom(KITTEN_QUOTES.petted), 4200);
+      }
+
+      // Редкий шёпот мишки (1%) при поглаживании кота в комнате кошкомальчика
+      const teddyWhisper = maybePickTeddyWhisper(current.preferences.activeRoom);
+      if (teddyWhisper) {
+        showTeddyBubble(teddyWhisper, TEDDY_WHISPER_DURATION_MS);
       }
     },
-    [clearSleepPhaseTimer, commitState, notifyLevelUp, setTemporaryMood, showSpeech, spawnFloating],
+    [
+      clearSleepPhaseTimer,
+      commitState,
+      notifyLevelUp,
+      setTemporaryMood,
+      showSpeech,
+      showTeddyBubble,
+      speakShufflePhrase,
+      spawnFloating,
+    ],
   );
 
   const feedKitten = useCallback(
@@ -837,9 +933,33 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
 
   const tapDoggy = useCallback(() => {
     const current = stateRef.current;
+    const nowMs = getGameDate().getTime();
     const soundOn = current.preferences.soundEnabled;
-    const result = applyDogTapAction(current, getGameDate().getTime());
-    commitState(result.nextState);
+    const result = applyDogTapAction(current, nowMs);
+    let nextState = result.nextState;
+
+    // Секретная ачивка «Тихий час 💤» (+50 🪙) выдаётся строго 1 раз за жизнь сейва
+    const canAutoClaimDogSecret =
+      !current.claimedAchievementIds.includes('pet_marina_dog') &&
+      !(current.claimedGiftIds ?? []).includes('easter_doggy');
+    let dogSecretAwarded = false;
+    let secretLeveledUp = false;
+    if (canAutoClaimDogSecret && nextState.achievementFlags.hasPettedDoggy) {
+      const claimRes = applyClaimAchievement(nextState, 'pet_marina_dog', nowMs);
+      if (claimRes.ok) {
+        dogSecretAwarded = true;
+        secretLeveledUp = claimRes.leveledUp;
+        nextState = {
+          ...claimRes.nextState,
+          claimedGiftIds: appendUniqueId(claimRes.nextState.claimedGiftIds, 'easter_doggy'),
+        };
+      }
+    }
+
+    commitState(nextState);
+    if (dogSecretAwarded || result.coinsAwarded > 0) {
+      flushStateToStorage();
+    }
 
     setDogBarking(true);
     if (dogTimerRef.current) {
@@ -848,66 +968,113 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     dogTimerRef.current = window.setTimeout(() => {
       setDogBarking(false);
       dogTimerRef.current = null;
-    }, 1400);
+    }, 1500);
 
-    soundEngine.playBark(soundOn);
+    soundEngine.playDogSnore(soundOn);
+    spawnFloating('💖', 'heart', 76, 56);
     if (result.coinsAwarded > 0) {
       soundEngine.playCoin(soundOn);
-      spawnFloating(`+${result.coinsAwarded}`, 'coin', 74, 46);
+      spawnFloating(`+${result.coinsAwarded}`, 'coin', 76, 46);
     }
-    if (result.leveledUp) {
-      notifyLevelUp(result.nextState.progression.friendshipLevel, soundOn);
+    if (result.leveledUp || secretLeveledUp) {
+      notifyLevelUp(nextState.progression.friendshipLevel, soundOn);
     }
-    if (result.triggered) {
-      spawnFloating('+5 💜', 'dog', 76, 54);
-      showSpeech(randomFrom(KITTEN_QUOTES.dogTap), 4200);
-    } else {
-      spawnFloating('Гав! 🐾', 'dog', 76, 54);
+    if (dogSecretAwarded) {
+      soundEngine.playEasterEggFanfare(soundOn);
+      showToast('🏆 Секретная ачивка «Тихий час 💤» (+50 🪙) открыта!');
     }
-  }, [commitState, notifyLevelUp, showSpeech, spawnFloating]);
+    showSpeech('Не буди зверя, пусть дрыхнет 🐾💤', 4200);
+  }, [commitState, flushStateToStorage, notifyLevelUp, showSpeech, showToast, spawnFloating]);
+
+  const tapTeddyBear = useCallback(() => {
+    const current = stateRef.current;
+    // Пасхалка срабатывает строго 1 раз и только на мишке в комнате кошкомальчика
+    if (
+      current.preferences.activeRoom !== 'catboy' ||
+      current.teddyEasterEggFound ||
+      (current.claimedGiftIds ?? []).includes('easter_teddy')
+    ) {
+      return;
+    }
+    const nowMs = getGameDate().getTime();
+    const soundOn = current.preferences.soundEnabled;
+    const markedState: GameState = {
+      ...current,
+      teddyEasterEggFound: true,
+      claimedGiftIds: appendUniqueId(current.claimedGiftIds, 'easter_teddy'),
+    };
+    const claimRes = applyClaimAchievement(markedState, 'secret_teddy_bear', nowMs);
+    commitState(claimRes.nextState);
+    flushStateToStorage();
+    soundEngine.playEasterEggFanfare(soundOn);
+    showTeddyBubble(TEDDY_FIRST_TAP_LINE, TEDDY_FIRST_TAP_DURATION_MS);
+    if (claimRes.ok) {
+      showToast('🧸 Секретная ачивка «Живой мишка 🧸» (+100 🪙) открыта!');
+    }
+    spawnFloating('🧸', 'heart', 84, 50);
+  }, [commitState, flushStateToStorage, showTeddyBubble, showToast, spawnFloating]);
+
+  const cycleLedStripColor = useCallback((): LedStripColorId => {
+    const order: LedStripColorId[] = ['purple', 'pink', 'cyan', 'amber'];
+    const current = stateRef.current;
+    const currentIdx = order.indexOf(current.preferences.ledStripColor ?? 'purple');
+    const nextColor = order[(currentIdx + 1) % order.length];
+    soundEngine.playUiTick(current.preferences.soundEnabled);
+    commitState({
+      ...current,
+      preferences: {
+        ...current.preferences,
+        ledStripColor: nextColor,
+      },
+    });
+    return nextColor;
+  }, [commitState]);
+
+  const discoverFirstEasterEgg = useCallback((): boolean => {
+    const current = stateRef.current;
+    if (
+      current.achievementFlags.foundFirstEasterEgg ||
+      (current.claimedGiftIds ?? []).includes('easter_polaroid')
+    ) {
+      return false;
+    }
+    const nowMs = getGameDate().getTime();
+    const soundOn = current.preferences.soundEnabled;
+    const markedState: GameState = {
+      ...current,
+      achievementFlags: {
+        ...current.achievementFlags,
+        foundFirstEasterEgg: true,
+      },
+      claimedGiftIds: appendUniqueId(current.claimedGiftIds, 'easter_polaroid'),
+    };
+    const claimRes = applyClaimAchievement(markedState, 'secret_first_easter_egg', nowMs);
+    commitState(claimRes.nextState);
+    flushStateToStorage();
+    soundEngine.playEasterEggFanfare(soundOn);
+    if (claimRes.ok) {
+      showToast('💌 Первая пасхалка! +150 монет и +1 Обычный кейс');
+    }
+    return true;
+  }, [commitState, flushStateToStorage, showToast]);
 
   const switchRoom = useCallback(
     (targetRoom?: RoomAssetKey) => {
       const current = stateRef.current;
       const chosen: RoomAssetKey =
         targetRoom ?? (current.preferences.activeRoom === 'marina' ? 'catboy' : 'marina');
-      commitState({
+      clearTeddyBubble();
+      const roomSwitched: GameState = {
         ...current,
         preferences: {
           ...current.preferences,
           activeRoom: chosen,
         },
-      });
-      showSpeech(KITTEN_QUOTES.roomSwitch[chosen], 4200);
+      };
+      const nextWithPhrase = speakShufflePhrase('room_switch', roomSwitched);
+      commitState(nextWithPhrase);
     },
-    [commitState, showSpeech],
-  );
-
-  const toggleDayNight = useCallback(() => {
-    const current = stateRef.current;
-    const currentResolved = resolveTheme(current.preferences.themePreference, getGameDate());
-    const nextPref: ThemePreference = currentResolved === 'night' ? 'day' : 'night';
-    commitState({
-      ...current,
-      preferences: {
-        ...current.preferences,
-        themePreference: nextPref,
-      },
-    });
-  }, [commitState]);
-
-  const setThemePreference = useCallback(
-    (pref: ThemePreference) => {
-      const current = stateRef.current;
-      commitState({
-        ...current,
-        preferences: {
-          ...current.preferences,
-          themePreference: pref,
-        },
-      });
-    },
-    [commitState],
+    [clearTeddyBubble, commitState, speakShufflePhrase],
   );
 
   const startSleepSequence = useCallback(() => {
@@ -1261,9 +1428,72 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       const res = applyConsumeCaseFromInventory(stateRef.current, type, getGameDate().getTime());
       if (!res.ok) return false;
       commitState(res.nextState);
+      flushStateToStorage();
       return true;
     },
-    [commitState],
+    [commitState, flushStateToStorage],
+  );
+
+  const announceCaseOutcome = useCallback(
+    (outcome: CaseOpenOutcome) => {
+      if (!outcome.ok || !outcome.wonLoot) return;
+      if (outcome.leveledUp) {
+        notifyLevelUp(
+          outcome.nextState.progression.friendshipLevel,
+          outcome.nextState.preferences.soundEnabled,
+        );
+      }
+      if (outcome.wonLoot.kind === 'coupon') {
+        showSpeech(`Ого!! Купон «${outcome.wonLoot.name}» уже в твоём разделе Купоны 💜`, 5200);
+      } else if (outcome.isDuplicate) {
+        showSpeech(`Дубликат! Вернули +${outcome.refundCoins} Мурр-коинов ✨`, 4600);
+      } else {
+        showSpeech(`Вау, Котя! Выпало: «${outcome.wonLoot.name}» ✨`, 5000);
+      }
+    },
+    [notifyLevelUp, showSpeech],
+  );
+
+  const openCaseFromInventoryAtomic = useCallback(
+    (
+      caseDef: CaseDefinition,
+    ): {ok: true; wonLoot: CaseLootEntry; outcome: CaseOpenOutcome} | {ok: false} => {
+      const current = stateRef.current;
+      const nowMs = getGameDate().getTime();
+      const caseType = caseIdToType(caseDef.id);
+      const consumed = applyConsumeCaseFromInventory(current, caseType, nowMs);
+      if (!consumed.ok) {
+        return {ok: false};
+      }
+
+      let wonLoot: CaseLootEntry;
+      if (debugFlags.forceNextMythic) {
+        wonLoot = rollDebugMythicLoot(caseDef);
+        setDebugFlags((prev) => (prev.forceNextMythic ? {...prev, forceNextMythic: false} : prev));
+      } else if (debugFlags.forceNextLegendary) {
+        wonLoot = rollDebugLegendaryLoot(caseDef);
+        setDebugFlags((prev) =>
+          prev.forceNextLegendary ? {...prev, forceNextLegendary: false} : prev,
+        );
+      } else if (caseDef.id === 'legendary_case') {
+        wonLoot = rollLegendaryCaseWithCoupons(caseDef, current, nowMs);
+      } else {
+        wonLoot = rollCaseLoot(caseDef);
+      }
+
+      // Сразу коммитим и сохраняем в localStorage выпадение, кулдауны купонов (30д) и флаг первого гаранта
+      // ДО начала 4.5-секундной анимации рулетки, чтобы перезагрузка или двойной тап не дали реролл/дубль.
+      const outcome = applyCaseOpen(consumed.nextState, caseDef, wonLoot, nowMs, {
+        preConsumedFromInventory: true,
+      });
+      if (!outcome.ok) {
+        return {ok: false};
+      }
+      commitState(outcome.nextState);
+      flushStateToStorage();
+      return {ok: true, wonLoot, outcome};
+    },
+    [commitState, debugFlags.forceNextLegendary, debugFlags.forceNextMythic, flushStateToStorage],
   );
 
   const openCaseWithResult = useCallback(
@@ -1281,22 +1511,11 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       );
       if (!outcome.ok) return outcome;
       commitState(outcome.nextState);
-      if (outcome.leveledUp) {
-        notifyLevelUp(
-          outcome.nextState.progression.friendshipLevel,
-          outcome.nextState.preferences.soundEnabled,
-        );
-      }
-      if (wonLoot.kind === 'coupon') {
-        showSpeech(`Ого!! Купон «${wonLoot.name}» уже в твоём разделе Купоны 💜`, 5200);
-      } else if (outcome.isDuplicate) {
-        showSpeech(`Дубликат! Вернули +${outcome.refundCoins} Мурр-коинов ✨`, 4600);
-      } else {
-        showSpeech(`Вау, Котя! Выпало: «${wonLoot.name}» ✨`, 5000);
-      }
+      flushStateToStorage();
+      announceCaseOutcome(outcome);
       return outcome;
     },
-    [commitState, notifyLevelUp, showSpeech],
+    [announceCaseOutcome, commitState, flushStateToStorage],
   );
 
   const toggleEquipItem = useCallback(
@@ -1305,9 +1524,15 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       if (!res.ok) return false;
       commitState(res.nextState);
       soundEngine.playCardFlip(res.nextState.preferences.soundEnabled);
+      if (res.equippedNow) {
+        const reaction = pickOutfitEquipReaction(itemId);
+        if (reaction) {
+          showSpeech(reaction, getSpeechDurationMs(reaction));
+        }
+      }
       return res.equippedNow;
     },
-    [commitState],
+    [commitState, showSpeech],
   );
 
   const applyEquippedOutfit = useCallback(
@@ -1402,6 +1627,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     const res = applyClaimDailyReward(stateRef.current, nowDate, nowDate.getTime());
     if (!res.ok) return res;
     commitState(res.nextState);
+    flushStateToStorage();
     soundEngine.playWinFanfare(
       res.nextState.preferences.soundEnabled,
       res.slot.isGrandPrize ? 'legendary' : 'rare',
@@ -1428,13 +1654,14 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       showToast(`День ${res.claimedDay}: ${parts.join(' · ')} 🎁`);
     }
     return res;
-  }, [commitState, notifyLevelUp, showToast]);
+  }, [commitState, flushStateToStorage, notifyLevelUp, showToast]);
 
   const readTodayDailyLetter = useCallback(() => {
     const nowDate = getGameDate();
     const res = applyReadDailyLetter(stateRef.current, nowDate, nowDate.getTime());
     if (res.wasFirstRead) {
       commitState(res.nextState);
+      flushStateToStorage();
       soundEngine.playCoin(res.nextState.preferences.soundEnabled);
       if (res.leveledUp) {
         notifyLevelUp(
@@ -1451,7 +1678,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       baseCoins: res.baseCoins,
       multiplier: res.multiplier,
     };
-  }, [commitState, notifyLevelUp, showToast]);
+  }, [commitState, flushStateToStorage, notifyLevelUp, showToast]);
 
   const claimActiveHolidayGift = useCallback(() => {
     const nowDate = getGameDate();
@@ -1460,6 +1687,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       return {ok: false, coinsAwarded: 0};
     }
     commitState(res.nextState);
+    flushStateToStorage();
     setCelebrateSpinTick((t) => t + 1);
     soundEngine.playWinFanfare(res.nextState.preferences.soundEnabled, 'legendary');
     showSpeech(randomFrom(res.event.kittenQuotes), 5600);
@@ -1472,7 +1700,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       showToast(`Подарок получен: +${res.coinsAwarded} 🪙 ${res.event.emoji}`);
     }
     return {ok: true, coinsAwarded: res.coinsAwarded, title: res.event.title};
-  }, [commitState, notifyLevelUp, showSpeech, showToast]);
+  }, [commitState, flushStateToStorage, notifyLevelUp, showSpeech, showToast]);
 
   const claimAchievement = useCallback(
     (achievementId: AchievementId) => {
@@ -1482,6 +1710,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
         return {ok: false, coinsAwarded: 0};
       }
       commitState(res.nextState);
+      flushStateToStorage();
       soundEngine.playWinFanfare(
         res.nextState.preferences.soundEnabled,
         res.freeCaseLabel ? 'legendary' : 'rare',
@@ -1497,7 +1726,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       }
       return {ok: true, coinsAwarded: res.coinsAwarded};
     },
-    [commitState, notifyLevelUp, showToast],
+    [commitState, flushStateToStorage, notifyLevelUp, showToast],
   );
 
   const exportSaveBackupCode = useCallback(() => {
@@ -1506,24 +1735,52 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   }, [flushStateToStorage]);
 
   const importSaveBackupCode = useCallback(
-    (rawCode: string): {ok: boolean; error?: string} => {
+    (rawCode: string, options?: {reload?: boolean}): {ok: boolean; error?: string} => {
       const decoded = decodeSaveCode(rawCode, getGameDate());
       if (!decoded.ok) {
         return {ok: false, error: decoded.error};
       }
+      // Перед перезаписью сохраняем текущее валидное состояние в автобэкап
+      try {
+        const prevRaw = window.localStorage.getItem(STORAGE_KEY);
+        if (prevRaw) {
+          window.localStorage.setItem(BACKUP_STORAGE_KEY, prevRaw);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      // Отменяем отложенный автосейв, чтобы pagehide при перезагрузке не затёр импорт
+      if (saveDebounceTimerRef.current !== null) {
+        window.clearTimeout(saveDebounceTimerRef.current);
+        saveDebounceTimerRef.current = null;
+      }
+      dirtySaveRef.current = false;
       clearSleepPhaseTimer();
       setSleepPhase(decoded.state.preferences.isSleeping ? 'sleeping' : 'awake');
-      commitState(decoded.state);
+      stateRef.current = decoded.state;
+      setState(decoded.state);
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(decoded.state));
+        const serialized = JSON.stringify(decoded.state);
+        window.localStorage.setItem(STORAGE_KEY, serialized);
+        window.localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
       } catch {
         // Ignore storage errors
       }
       soundEngine.playWinFanfare(decoded.state.preferences.soundEnabled, 'rare');
-      showToast('Карта памяти загружена! Прогресс восстановлен 💜');
+      showToast('Карта памяти загружена! Перезагружаем Муррград 💜');
+      if (options?.reload !== false && typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          dirtySaveRef.current = false;
+          if (saveDebounceTimerRef.current !== null) {
+            window.clearTimeout(saveDebounceTimerRef.current);
+            saveDebounceTimerRef.current = null;
+          }
+          window.location.reload();
+        }, 350);
+      }
       return {ok: true};
     },
-    [clearSleepPhaseTimer, commitState, showToast],
+    [clearSleepPhaseTimer, showToast],
   );
 
   // --- Hidden Debug / Cheat Menu Actions ---
@@ -1580,9 +1837,12 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const claimNyGiftBox = useCallback(
     (boxId: NyGiftBoxId): NyGiftClaimResult => {
       const nowMs = getGameDate().getTime();
-      const res = applyClaimNyGiftBox(stateRef.current, boxId, nowMs);
+      const res = applyClaimNyGiftBox(stateRef.current, boxId, nowMs, {
+        activeEventTheme,
+      });
       if (!res.ok) return res;
       commitState(res.nextState);
+      flushStateToStorage();
       setCelebrateSpinTick((t) => t + 1);
       const soundOn = res.nextState.preferences.soundEnabled;
       soundEngine.playWinFanfare(soundOn, boxId === 'gold' ? 'legendary' : 'rare');
@@ -1607,7 +1867,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       }
       return res;
     },
-    [commitState, showSpeech, showToast],
+    [activeEventTheme, commitState, flushStateToStorage, showSpeech, showToast],
   );
 
   const setDebugEventTheme = useCallback((mode: EventThemeOverride) => {
@@ -1636,6 +1896,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       );
       if (!res.ok) return res;
       commitState(res.nextState);
+      flushStateToStorage();
       setCelebrateSpinTick((t) => t + 1);
       const soundOn = res.nextState.preferences.soundEnabled;
       soundEngine.playWinFanfare(soundOn, dayId === 'd12' ? 'rare' : 'legendary');
@@ -1655,7 +1916,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       }
       return res;
     },
-    [commitState, debugFlags.eventThemeOverride, showSpeech, showToast],
+    [commitState, debugFlags.eventThemeOverride, flushStateToStorage, showSpeech, showToast],
   );
 
   const finishValentineGame = useCallback(
@@ -1663,6 +1924,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       const nowDate = getGameDate();
       const res = applyValentineGameFinish(stateRef.current, gameId, metric, nowDate, nowDate.getTime());
       commitState(res.nextState);
+      flushStateToStorage();
       const soundOn = res.nextState.preferences.soundEnabled;
       if (res.coinsAwarded > 0) {
         soundEngine.playWinFanfare(soundOn, 'rare');
@@ -1672,15 +1934,19 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       }
       return res;
     },
-    [commitState, showToast],
+    [commitState, flushStateToStorage, showToast],
   );
 
   const collectMarch8Tulip = useCallback(
     (tulipId: March8TulipId): March8TulipCollectResult => {
       const nowDate = getGameDate();
-      const res = applyCollectMarch8Tulip(stateRef.current, tulipId, nowDate.getTime());
+      const res = applyCollectMarch8Tulip(stateRef.current, tulipId, nowDate.getTime(), {
+        activeEventTheme,
+        gameDate: nowDate,
+      });
       if (!res.ok) return res;
       commitState(res.nextState);
+      flushStateToStorage();
       const soundOn = res.nextState.preferences.soundEnabled;
       if (res.allCollected) {
         soundEngine.playWinFanfare(soundOn, 'legendary');
@@ -1692,14 +1958,18 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       showToast(res.toastText);
       return res;
     },
-    [commitState, showSpeech, showToast],
+    [activeEventTheme, commitState, flushStateToStorage, showSpeech, showToast],
   );
 
   const claimMarch8Reward = useCallback((): March8RewardClaimResult => {
     const nowDate = getGameDate();
-    const res = applyClaimMarch8Reward(stateRef.current, nowDate.getTime());
+    const res = applyClaimMarch8Reward(stateRef.current, nowDate.getTime(), {
+      activeEventTheme,
+      gameDate: nowDate,
+    });
     if (!res.ok) return res;
     commitState(res.nextState);
+    flushStateToStorage();
     setCelebrateSpinTick((t) => t + 1);
     const soundOn = res.nextState.preferences.soundEnabled;
     soundEngine.playWinFanfare(soundOn, 'legendary');
@@ -1709,7 +1979,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       6000,
     );
     return res;
-  }, [commitState, showSpeech, showToast]);
+  }, [activeEventTheme, commitState, flushStateToStorage, showSpeech, showToast]);
 
   const runDebugResetNyGiftBoxes = useCallback(() => {
     commitState(debugResetNyGiftBoxes(stateRef.current, getGameDate().getTime()));
@@ -1805,6 +2075,80 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     commitState(debugClearUsedCouponStamps(stateRef.current));
   }, [commitState]);
 
+  const completeIntro = useCallback(() => {
+    const current = stateRef.current;
+    if (current.introSeen) return;
+    commitState({
+      ...current,
+      introSeen: true,
+      lastUpdatedAt: getGameDate().getTime(),
+    });
+    flushStateToStorage();
+  }, [commitState, flushStateToStorage]);
+
+  const completeNyWelcome = useCallback(() => {
+    const res = applyCompleteNyWelcome(
+      stateRef.current,
+      activeEventTheme,
+      getGameDate().getTime(),
+    );
+    if (!res.ok) return;
+    commitState(res.nextState);
+    flushStateToStorage();
+    showSpeech('С Новым годом, Котя!! Подарки в Шкафу, а 3 коробки ждут под ёлкой 🎄✨', 5500);
+  }, [activeEventTheme, commitState, flushStateToStorage, showSpeech]);
+
+  const runDebugResetEasterEgg = useCallback(() => {
+    const current = stateRef.current;
+    clearTeddyBubble();
+    commitState({
+      ...current,
+      teddyEasterEggFound: false,
+      achievementFlags: {
+        ...current.achievementFlags,
+        foundFirstEasterEgg: false,
+      },
+      claimedAchievementIds: current.claimedAchievementIds.filter(
+        (id) => id !== 'secret_first_easter_egg' && id !== 'secret_teddy_bear',
+      ),
+      claimedGiftIds: (current.claimedGiftIds ?? []).filter(
+        (id) => id !== 'easter_teddy' && id !== 'easter_polaroid',
+      ),
+    });
+    flushStateToStorage();
+  }, [clearTeddyBubble, commitState, flushStateToStorage]);
+
+  const runDebugResetIntroAndWelcome = useCallback(() => {
+    const current = stateRef.current;
+    commitState({
+      ...current,
+      introSeen: false,
+      nyWelcomeShown: false,
+      nyWelcomeClaimed: false,
+      claimedGiftIds: (current.claimedGiftIds ?? []).filter((id) => id !== NY_WELCOME_GIFT_ID),
+      lastUpdatedAt: getGameDate().getTime(),
+    });
+    flushStateToStorage();
+    setIsDebugMenuOpen(false);
+    setActiveTab('room');
+  }, [commitState, flushStateToStorage]);
+
+  const runDebugResetCouponsState = useCallback(() => {
+    const current = stateRef.current;
+    commitState({
+      ...current,
+      couponLastDropAt: {
+        dodo: null,
+        marmalade: null,
+        massage: null,
+      },
+      firstLegendaryCouponDone: false,
+      dodoWonOnce: false,
+      massageWonOnce: false,
+      lastUpdatedAt: getGameDate().getTime(),
+    });
+  }, [commitState]);
+
   const runDebugTriggerAnim = useCallback(
     (anim: DebugAnimAction) => {
       setIsDebugMenuOpen(false);
@@ -1843,6 +2187,7 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
     (preserveCalibration: boolean) => {
       const next = debugFactoryReset(stateRef.current, preserveCalibration, getGameDate());
       clearSleepPhaseTimer();
+      clearTeddyBubble();
       setSleepPhase('awake');
       commitState(next);
       setTransientMood(null);
@@ -1854,8 +2199,31 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       }));
       flushStateToStorage();
     },
-    [clearSleepPhaseTimer, commitState, flushStateToStorage],
+    [clearSleepPhaseTimer, clearTeddyBubble, commitState, flushStateToStorage],
   );
+
+  const runProtocolP1Wipe = useCallback(() => {
+    // Отменяем отложенный автосейв, чтобы pagehide при reload не перезаписал очищенный localStorage
+    if (saveDebounceTimerRef.current !== null) {
+      window.clearTimeout(saveDebounceTimerRef.current);
+      saveDebounceTimerRef.current = null;
+    }
+    dirtySaveRef.current = false;
+    setDebugSimulatedDate(null);
+    setDebugEventThemeOverride('auto');
+    try {
+      wipeAllSaveStorage(window.localStorage);
+      window.localStorage.clear();
+    } catch {
+      // Ignore storage errors
+    }
+    try {
+      window.sessionStorage.clear();
+    } catch {
+      // Ignore storage errors
+    }
+    window.location.reload();
+  }, []);
 
   const value = useMemo<GameStoreContextValue>(
     () => ({
@@ -1884,6 +2252,9 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       setIsMusicPlaying,
       isSettingsOpen,
       setIsSettingsOpen,
+      isPolaroidOpen,
+      setIsPolaroidOpen,
+      teddyBubbleText,
       assetsReady,
       customSprites,
       setCustomSprite,
@@ -1893,9 +2264,10 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       petKitten,
       feedKitten,
       tapDoggy,
+      tapTeddyBear,
+      cycleLedStripColor,
+      discoverFirstEasterEgg,
       switchRoom,
-      toggleDayNight,
-      setThemePreference,
       toggleSleep,
       wakeUpFromBed,
       toggleSound,
@@ -1917,6 +2289,8 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       finishSuikaGame,
       buyCase,
       consumeCaseFromInventory,
+      openCaseFromInventoryAtomic,
+      announceCaseOutcome,
       openCaseWithResult,
       toggleEquipItem,
       applyEquippedOutfit,
@@ -1974,8 +2348,14 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       runDebugResetNyGiftBoxes,
       runDebugResetValentineEvent,
       runDebugResetMarch8Quest,
+      completeIntro,
+      completeNyWelcome,
+      runDebugResetEasterEgg,
+      runDebugResetIntroAndWelcome,
+      runDebugResetCouponsState,
       runDebugTriggerAnim,
       runDebugFactoryReset,
+      runProtocolP1Wipe,
     }),
     [
       state,
@@ -1999,6 +2379,8 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       isMusicOpen,
       isMusicPlaying,
       isSettingsOpen,
+      isPolaroidOpen,
+      teddyBubbleText,
       assetsReady,
       customSprites,
       setCustomSprite,
@@ -2008,9 +2390,10 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       petKitten,
       feedKitten,
       tapDoggy,
+      tapTeddyBear,
+      cycleLedStripColor,
+      discoverFirstEasterEgg,
       switchRoom,
-      toggleDayNight,
-      setThemePreference,
       toggleSleep,
       wakeUpFromBed,
       toggleSound,
@@ -2031,6 +2414,8 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       finishSuikaGame,
       buyCase,
       consumeCaseFromInventory,
+      openCaseFromInventoryAtomic,
+      announceCaseOutcome,
       openCaseWithResult,
       toggleEquipItem,
       applyEquippedOutfit,
@@ -2085,8 +2470,14 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       runDebugResetNyGiftBoxes,
       runDebugResetValentineEvent,
       runDebugResetMarch8Quest,
+      completeIntro,
+      completeNyWelcome,
+      runDebugResetEasterEgg,
+      runDebugResetIntroAndWelcome,
+      runDebugResetCouponsState,
       runDebugTriggerAnim,
       runDebugFactoryReset,
+      runProtocolP1Wipe,
     ],
   );
 

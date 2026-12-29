@@ -1,4 +1,5 @@
 import {
+  appendUniqueId,
   formatDateKey,
   syncCaseInventory,
   type GameState,
@@ -9,6 +10,10 @@ import {
 
 export type ValentineDayId = 'd12' | 'd14' | 'd15';
 export type ValentineGameId = 'cupid' | 'catcher' | 'memory';
+
+export function getValentineGiftId(dayId: ValentineDayId): string {
+  return `valentine_${dayId}`;
+}
 
 export const VALENTINE_HEADBAND_ITEM_ID = 'valentine_heart_headband' as const;
 export const VALENTINE_HEADBAND_ITEM_NAME = 'Ободок-Сердечки 💘';
@@ -174,7 +179,11 @@ export function applyClaimValentineDay(
   nowMs: number = gameDate.getTime(),
 ): ValentineClaimResult {
   const currentClaimed = state.valentineClaimed ?? createInitialValentineClaimed();
-  if (currentClaimed[dayId]) {
+  const giftId = getValentineGiftId(dayId);
+  if (
+    currentClaimed[dayId] ||
+    (Array.isArray(state.claimedGiftIds) && state.claimedGiftIds.includes(giftId))
+  ) {
     return {
       ok: false,
       reason: 'already_claimed',
@@ -210,6 +219,7 @@ export function applyClaimValentineDay(
   let nextState: GameState = {
     ...state,
     valentineClaimed: nextClaimed,
+    claimedGiftIds: appendUniqueId(state.claimedGiftIds, giftId),
     lastUpdatedAt: nowMs,
   };
 
@@ -239,10 +249,7 @@ export function applyClaimValentineDay(
     const currentCommon = state.caseInventory?.common ?? state.economy.freeCases?.common_case ?? 0;
     const currentLegendary =
       state.caseInventory?.legendary ?? state.economy.freeCases?.legendary_case ?? 0;
-    const hasHeadband = state.ownedItems.includes(VALENTINE_HEADBAND_ITEM_ID);
-    const nextOwned = hasHeadband
-      ? state.ownedItems
-      : [...state.ownedItems, VALENTINE_HEADBAND_ITEM_ID];
+    const nextOwned = appendUniqueId(state.ownedItems, VALENTINE_HEADBAND_ITEM_ID);
 
     nextState = syncCaseInventory(
       {
@@ -429,9 +436,15 @@ export function debugResetValentineEvent(
   state: GameState,
   nowMs: number = Date.now(),
 ): GameState {
+  const valIds = new Set([
+    getValentineGiftId('d12'),
+    getValentineGiftId('d14'),
+    getValentineGiftId('d15'),
+  ]);
   return {
     ...state,
     valentineClaimed: createInitialValentineClaimed(),
+    claimedGiftIds: (state.claimedGiftIds ?? []).filter((id) => !valIds.has(id)),
     valentineGameRewards: createInitialValentineGameRewards(''),
     lastUpdatedAt: nowMs,
   };

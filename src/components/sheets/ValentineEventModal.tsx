@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {Suspense, lazy, useEffect, useState} from 'react';
 import {ArrowLeft, Check, Lock, Sparkles} from 'lucide-react';
 import {VALENTINE_BOX_IMAGE} from '../../config/assets';
 import {
@@ -11,11 +11,18 @@ import {
 } from '../../game/valentineEvent';
 import {useGameStore} from '../../store/useGameStore';
 import {soundEngine} from '../../utils/soundEngine';
-import {ValentineCatcherGame} from '../games/ValentineCatcherGame';
-import {ValentineCupidGame} from '../games/ValentineCupidGame';
-import {ValentineMemoryGame} from '../games/ValentineMemoryGame';
 import {MurrCoinIcon} from '../MurrCoinIcon';
 import {PixelIcon, Ps1Screws} from '../ui/Ps1Hardware';
+
+const ValentineCatcherGame = lazy(() =>
+  import('../games/ValentineCatcherGame').then((m) => ({default: m.ValentineCatcherGame})),
+);
+const ValentineCupidGame = lazy(() =>
+  import('../games/ValentineCupidGame').then((m) => ({default: m.ValentineCupidGame})),
+);
+const ValentineMemoryGame = lazy(() =>
+  import('../games/ValentineMemoryGame').then((m) => ({default: m.ValentineMemoryGame})),
+);
 
 interface ValentineEventModalProps {
   isOpen: boolean;
@@ -169,12 +176,22 @@ export const ValentineEventModal: React.FC<ValentineEventModalProps> = ({isOpen,
         </div>
 
         {/* Режим полноэкранной мини-игры */}
-        {activeGame === 'cupid' ? (
-          <ValentineCupidGame onBack={handleBackToHub} />
-        ) : activeGame === 'catcher' ? (
-          <ValentineCatcherGame onBack={handleBackToHub} />
-        ) : activeGame === 'memory' ? (
-          <ValentineMemoryGame onBack={handleBackToHub} />
+        {activeGame !== null ? (
+          <Suspense
+            fallback={
+              <div className="ps1-lcd flex flex-1 items-center justify-center font-pixel text-[9px] text-[#ffd1eb]">
+                ЗАГРУЗКА КАРТРИДЖА...
+              </div>
+            }
+          >
+            {activeGame === 'cupid' ? (
+              <ValentineCupidGame onBack={handleBackToHub} />
+            ) : activeGame === 'catcher' ? (
+              <ValentineCatcherGame onBack={handleBackToHub} />
+            ) : (
+              <ValentineMemoryGame onBack={handleBackToHub} />
+            )}
+          </Suspense>
         ) : (
           <>
             {/* Переключатель 2 вкладок: ПОДАРКИ / ИГРЫ */}

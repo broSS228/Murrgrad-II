@@ -383,21 +383,32 @@ class SoundEngine {
   }
 
   /**
-   * Фанфара открытия кейса (масштабируется под все 6 уровней редкости, включая Мифик).
+   * Фанфара открытия кейса (масштабируется под все уровни редкости, включая Мифик и ивенты).
    */
   public playWinFanfare(
     enabled: boolean,
-    rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic',
+    rarity:
+      | 'common'
+      | 'uncommon'
+      | 'rare'
+      | 'epic'
+      | 'legendary'
+      | 'mythic'
+      | 'event_newyear'
+      | 'event_valentine'
+      | 'event_march8',
   ): void {
     if (!enabled) return;
     if (rarity !== 'mythic' && this.tryPlayCustomFile(ASSETS.audio.sfx.win, 0.6)) return;
 
     this.withContext((ctx) => {
       const now = ctx.currentTime;
+      const isEvent =
+        rarity === 'event_newyear' || rarity === 'event_valentine' || rarity === 'event_march8';
       const chord =
         rarity === 'mythic'
           ? [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
-          : rarity === 'legendary'
+          : rarity === 'legendary' || isEvent
             ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
             : rarity === 'epic'
               ? [493.88, 622.25, 739.99, 987.77]
@@ -707,6 +718,168 @@ class SoundEngine {
       gain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.095);
+    });
+  }
+
+  /**
+   * Мягкий плюшевый PS1-писк при тапе на мишку на кровати.
+   */
+  public playTeddySqueak(enabled: boolean): void {
+    if (!enabled) return;
+    this.withContext((ctx) => {
+      const now = ctx.currentTime;
+      const playChirp = (offset: number, f1: number, f2: number, dur: number) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f1, t);
+        osc.frequency.exponentialRampToValueAtTime(f2, t + dur * 0.55);
+        osc.frequency.exponentialRampToValueAtTime(f1 * 0.9, t + dur);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.085, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      };
+      playChirp(0, 620, 960, 0.09);
+      playChirp(0.095, 720, 1080, 0.11);
+    });
+  }
+
+  /**
+   * Торжественная тёплая PS1-фанфара открытия секретной пасхалки!
+   */
+  public playEasterEggFanfare(enabled: boolean): void {
+    if (!enabled) return;
+    this.withContext((ctx) => {
+      const now = ctx.currentTime;
+      const seq = [
+        {freq: 523.25, t: 0, dur: 0.16},
+        {freq: 659.25, t: 0.11, dur: 0.16},
+        {freq: 783.99, t: 0.22, dur: 0.18},
+        {freq: 987.77, t: 0.34, dur: 0.18},
+        {freq: 1046.5, t: 0.46, dur: 0.48},
+      ];
+      seq.forEach(({freq, t, dur}) => {
+        const start = now + t;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        overtone.type = 'sine';
+        overtone.frequency.setValueAtTime(freq * 2, start);
+
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.095, start + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+        const overtoneGain = ctx.createGain();
+        overtoneGain.gain.setValueAtTime(0.25, start);
+
+        osc.connect(gain);
+        overtone.connect(overtoneGain);
+        overtoneGain.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(start);
+        overtone.start(start);
+        osc.stop(start + dur + 0.03);
+        overtone.stop(start + dur + 0.03);
+      });
+    });
+  }
+
+  /**
+   * Тихий уютный сонный «хррр» собачки в комнате Марины.
+   */
+  public playDogSnore(enabled: boolean): void {
+    if (!enabled) return;
+    this.withContext((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(92, now);
+      osc.frequency.exponentialRampToValueAtTime(74, now + 0.34);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(16, now);
+      lfoGain.gain.setValueAtTime(10, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(240, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.048, now + 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + 0.4);
+      lfo.stop(now + 0.4);
+    });
+  }
+
+  /**
+   * Атмосферный PS1 голографический аккорд при появлении персонального котёнка в интро.
+   */
+  public playIntroHologramChord(enabled: boolean): void {
+    if (!enabled) return;
+    this.withContext((ctx) => {
+      const now = ctx.currentTime;
+      const chord = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99];
+      chord.forEach((freq, i) => {
+        const start = now + i * 0.085;
+        const osc = ctx.createOscillator();
+        const shimmer = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        shimmer.type = 'sine';
+        shimmer.frequency.setValueAtTime(freq * 2, start);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(420, start);
+        filter.frequency.exponentialRampToValueAtTime(2600, start + 0.45);
+        filter.frequency.exponentialRampToValueAtTime(900, start + 1.35);
+
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.055, start + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 1.38);
+
+        const shimmerGain = ctx.createGain();
+        shimmerGain.gain.setValueAtTime(0.22, start);
+
+        osc.connect(filter);
+        shimmer.connect(shimmerGain);
+        shimmerGain.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(start);
+        shimmer.start(start);
+        osc.stop(start + 1.42);
+        shimmer.stop(start + 1.42);
+      });
     });
   }
 }
