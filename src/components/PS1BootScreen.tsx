@@ -28,7 +28,7 @@ interface PS1BootScreenProps {
 
 const TOTAL_SEGMENTS = 16;
 const BOOT_FAILSAFE_TIMEOUT_MS = 6_000;
-const APP_VERSION_LABEL = 'v1.0a · Для Мариночки 💜';
+const APP_VERSION_LABEL = 'v1.0B · Для Мариночки 💜';
 
 export const PS1BootScreen: React.FC<PS1BootScreenProps> = ({
   activeRoom,

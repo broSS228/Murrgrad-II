@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ASSETS,
   getEyePreset,
@@ -20,10 +20,106 @@ import {
   getCachedCompositeKitten,
   getCachedFittedGarment,
   getCachedPixelEyelids,
+  invalidateKittenTextureCaches,
   prepareBaseKittenTexture,
   type PixelEyelidTextures,
 } from '../utils/garmentExtractor';
 import {isUnderChinChain, KittenOutfitOverlay} from './KittenOutfitOverlay';
+
+export interface BaseKittenProcessingCheckInput {
+  isBasePs2Kitten: boolean;
+  isCurledSleeping: boolean;
+  customFurColor: string | null;
+  leftEyeId: string;
+  rightEyeId: string;
+  isFlippedBack: boolean;
+}
+
+/**
+ * Для стандартных пресетов шерсти (`FUR_PRESETS`) без кастомного окраса и со стандартными
+ * фиолетовыми глазами базовый котёнок рендерится НАПРЯМУЮ из статического Vite-импорта `.webp`
+ * без `<canvas>` и без `blob:`/`data:` прослойки.
+ */
+export function needsBaseKittenCanvasProcessing(input: BaseKittenProcessingCheckInput): boolean {
+  if (!input.isBasePs2Kitten || input.isCurledSleeping) return false;
+  if (input.customFurColor) return true;
+  if (!input.isFlippedBack && (input.leftEyeId !== 'purple' || input.rightEyeId !== 'purple')) {
+    return true;
+  }
+  return false;
+}
+
+export interface ResolveKittenBodyDisplaySrcInput {
+  useSingleCanvasComposite: boolean;
+  compositedBodyUrl: string | null;
+  preparedBaseUrl: string | null;
+  rawBaseSpriteSrc: string;
+  lastValidBodySrc: string | null;
+  failedUrls: ReadonlySet<string>;
+  emergencyFallbackSrc: string;
+}
+
+export interface ResolvedKittenBodyDisplay {
+  bodySrc: string;
+  baseOverlaySrc: string;
+  usingComposite: boolean;
+}
+
+/**
+ * Железобетонный резолвер `src` для `KittenCharacter`:
+ * физически исключает пустой `src`, `null` или зависание на сломанной картинке —
+ * при задержке или сбое canvas-композитинга/перекраски мгновенно показывает
+ * последнюю валидную текстуру или статический Vite-спрайт базового котёнка.
+ */
+export function resolveKittenBodyDisplaySrc(
+  input: ResolveKittenBodyDisplaySrcInput,
+): ResolvedKittenBodyDisplay {
+  const isUsable = (url: string | null | undefined): url is string =>
+    Boolean(url && url.length > 0 && !input.failedUrls.has(url));
+
+  const fallbackStatic =
+    input.rawBaseSpriteSrc && input.rawBaseSpriteSrc.length > 0
+      ? input.rawBaseSpriteSrc
+      : input.emergencyFallbackSrc;
+
+  const baseOverlaySrc = isUsable(input.preparedBaseUrl)
+    ? input.preparedBaseUrl
+    : isUsable(input.rawBaseSpriteSrc)
+      ? input.rawBaseSpriteSrc
+      : isUsable(input.emergencyFallbackSrc)
+        ? input.emergencyFallbackSrc
+        : fallbackStatic;
+
+  if (input.useSingleCanvasComposite && isUsable(input.compositedBodyUrl)) {
+    return {
+      bodySrc: input.compositedBodyUrl,
+      baseOverlaySrc,
+      usingComposite: true,
+    };
+  }
+
+  if (isUsable(baseOverlaySrc)) {
+    return {
+      bodySrc: baseOverlaySrc,
+      baseOverlaySrc,
+      usingComposite: false,
+    };
+  }
+
+  if (isUsable(input.lastValidBodySrc)) {
+    return {
+      bodySrc: input.lastValidBodySrc,
+      baseOverlaySrc: fallbackStatic,
+      usingComposite: false,
+    };
+  }
+
+  return {
+    bodySrc: fallbackStatic,
+    baseOverlaySrc: fallbackStatic,
+    usingComposite: false,
+  };
+}
 
 interface KittenCharacterProps {
   mood: KittenEmotionKey;
@@ -82,6 +178,10 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
   const isPointerDownRef = useRef(false);
   const lastStrokeAtRef = useRef(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const bodyImgRef = useRef<HTMLImageElement | null>(null);
+  const headChinImgRef = useRef<HTMLImageElement | null>(null);
+  const lastValidBodySrcRef = useRef<string | null>(null);
+  const retryCountsRef = useRef<Map<string, number>>(new Map());
   const inspectStartXRef = useRef<number>(0);
   const inspectBaseYawRef = useRef<number>(0);
   const tiltTimerRef = useRef<number | null>(null);
@@ -95,7 +195,8 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     };
   }, []);
 
-  const [imgErrorSrc, setImgErrorSrc] = useState<string | null>(null);
+  const [failedUrls, setFailedUrls] = useState<Set<string>>(() => new Set());
+  const [recoveryNonce, setRecoveryNonce] = useState<number>(0);
   const [tilt, setTilt] = useState<{rx: number; ry: number; squished: boolean}>({
     rx: 0,
     ry: 0,
@@ -149,9 +250,18 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
       ? PS2_STATIC_ASSETS.kittenWhite
       : resolved.src;
 
+  const shouldProcessBaseTexture = needsBaseKittenCanvasProcessing({
+    isBasePs2Kitten: resolved.isBasePs2Kitten,
+    isCurledSleeping,
+    customFurColor: useRealGingerBackSprite ? null : customFurColor,
+    leftEyeId: leftEyePreset.id,
+    rightEyeId: rightEyePreset.id,
+    isFlippedBack,
+  });
+
   const basePrepareParams = useMemo(
     () =>
-      resolved.isBasePs2Kitten && !isCurledSleeping
+      shouldProcessBaseTexture
         ? {
             furId: appearance.furPresetId,
             baseSrc: rawBaseSpriteSrc,
@@ -164,8 +274,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
           }
         : null,
     [
-      resolved.isBasePs2Kitten,
-      isCurledSleeping,
+      shouldProcessBaseTexture,
       appearance.furPresetId,
       rawBaseSpriteSrc,
       useRealGingerBackSprite,
@@ -188,7 +297,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
       return;
     }
     const cached = getCachedBaseKittenTexture(basePrepareParams);
-    if (cached) {
+    if (cached && !failedUrls.has(cached)) {
       setPreparedBaseUrl(cached);
       return;
     }
@@ -203,7 +312,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     return () => {
       cancelled = true;
     };
-  }, [basePrepareParams]);
+  }, [basePrepareParams, recoveryNonce]);
 
   // --- 2. Канонически выровненный и вырезанный слой одежды `ВЕРХ` (z-15): БЕЗ чужой головы/глаз/очков и БЕЗ дыр ---
   const garmentExtractOpts = useMemo(
@@ -241,7 +350,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
       PS2_STATIC_ASSETS.kittenGinger,
       garmentExtractOpts,
     );
-    if (cached) {
+    if (cached && !failedUrls.has(cached)) {
       setExtractedGarmentUrl(cached);
       return;
     }
@@ -260,16 +369,19 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     return () => {
       cancelled = true;
     };
-  }, [shouldExtractGarment, fittedGarment, garmentExtractOpts]);
+  }, [shouldExtractGarment, fittedGarment, garmentExtractOpts, recoveryNonce]);
 
-  // Итоговый базовый спрайт тела (всегда окрас + глаза пользователя, без сброса в рыжий!)
-  const baseSpriteSrc = preparedBaseUrl ?? rawBaseSpriteSrc;
-  const activeSrc =
-    baseSpriteSrc !== imgErrorSrc
-      ? baseSpriteSrc
-      : rawBaseSpriteSrc !== imgErrorSrc
-        ? rawBaseSpriteSrc
-        : ASSETS.kitten.idle;
+  // Базовый спрайт тела для композитинга и оверлеев (статический Vite-импорт по умолчанию или перекрашенный data:image/png)
+  const preCompositeDisplay = resolveKittenBodyDisplaySrc({
+    useSingleCanvasComposite: false,
+    compositedBodyUrl: null,
+    preparedBaseUrl,
+    rawBaseSpriteSrc,
+    lastValidBodySrc: lastValidBodySrcRef.current,
+    failedUrls,
+    emergencyFallbackSrc: ASSETS.kitten.idle,
+  });
+  const activeSrc = preCompositeDisplay.baseOverlaySrc;
 
   // --- 2.5. Единый `<canvas>` композитинг `базовый кот + ВЕРХ` с подрезкой выпирающих боков и низа ---
   const topCal = layerCalibration.top;
@@ -296,7 +408,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
       return;
     }
     const cached = getCachedCompositeKitten(activeSrc, extractedGarmentUrl, garmentExtractOpts);
-    if (cached) {
+    if (cached && !failedUrls.has(cached)) {
       setCompositedBodyUrl(cached);
       return;
     }
@@ -311,14 +423,80 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     return () => {
       cancelled = true;
     };
-  }, [shouldCompositeSingleCanvas, activeSrc, extractedGarmentUrl, garmentExtractOpts]);
+  }, [shouldCompositeSingleCanvas, activeSrc, extractedGarmentUrl, garmentExtractOpts, recoveryNonce]);
 
-  const useSingleCanvasComposite = Boolean(shouldCompositeSingleCanvas && compositedBodyUrl);
-  const renderedBodySrc = useSingleCanvasComposite && compositedBodyUrl ? compositedBodyUrl : activeSrc;
+  const bodyDisplay = resolveKittenBodyDisplaySrc({
+    useSingleCanvasComposite: shouldCompositeSingleCanvas,
+    compositedBodyUrl,
+    preparedBaseUrl,
+    rawBaseSpriteSrc,
+    lastValidBodySrc: lastValidBodySrcRef.current,
+    failedUrls,
+    emergencyFallbackSrc: ASSETS.kitten.idle,
+  });
+  const useSingleCanvasComposite = bodyDisplay.usingComposite;
+  const renderedBodySrc = bodyDisplay.bodySrc;
 
+  // Сбрасываем список сбойных URL при смене базового окраса/режима
   useEffect(() => {
-    setImgErrorSrc(null);
-  }, [baseSpriteSrc]);
+    setFailedUrls((prev) => (prev.size > 0 ? new Set() : prev));
+    retryCountsRef.current.clear();
+  }, [rawBaseSpriteSrc]);
+
+  // Самовосстановление при ошибке загрузки спрайта (очистка битого кэша, мгновенный статический fallback и макс. 1 повтор)
+  const handleSpriteImageError = useCallback((erroredSrc: string) => {
+    if (!erroredSrc) return;
+    invalidateKittenTextureCaches(erroredSrc);
+    setFailedUrls((prev) => {
+      const next = new Set(prev);
+      next.add(erroredSrc);
+      return next;
+    });
+    if (erroredSrc === compositedBodyUrl) {
+      setCompositedBodyUrl(null);
+    }
+    if (erroredSrc === preparedBaseUrl) {
+      setPreparedBaseUrl(null);
+    }
+    const attempts = retryCountsRef.current.get(erroredSrc) ?? 0;
+    if (attempts < 1) {
+      retryCountsRef.current.set(erroredSrc, attempts + 1);
+      setRecoveryNonce((n) => n + 1);
+    }
+  }, [compositedBodyUrl, preparedBaseUrl]);
+
+  // iOS Safari PWA: при возврате из фона (`visibilitychange` / `pageshow`) проверяем, не выгружен ли декодированный битмап
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const verifyDecodedImages = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const imgs = [bodyImgRef.current, headChinImgRef.current];
+      let needsRecovery = false;
+      for (const img of imgs) {
+        if (img && img.complete && img.naturalWidth === 0) {
+          const brokenSrc = img.getAttribute('src') || img.currentSrc;
+          if (brokenSrc) {
+            invalidateKittenTextureCaches(brokenSrc);
+          }
+          needsRecovery = true;
+        }
+      }
+      if (needsRecovery) {
+        setFailedUrls(new Set());
+        setCompositedBodyUrl(null);
+        setPreparedBaseUrl(null);
+        setRecoveryNonce((n) => n + 1);
+      }
+    };
+
+    document.addEventListener('visibilitychange', verifyDecodedImages);
+    window.addEventListener('pageshow', verifyDecodedImages);
+    return () => {
+      document.removeEventListener('visibilitychange', verifyDecodedImages);
+      window.removeEventListener('pageshow', verifyDecodedImages);
+    };
+  }, []);
 
   // --- 3. Нативные 128×128 Canvas пиксельные веки (`blink` и `happy`) из реальной шерсти текущего спрайта ---
   const shouldGenerateEyelids = resolved.isBasePs2Kitten && !isCurledSleeping && !isFlippedBack;
@@ -347,7 +525,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     return () => {
       cancelled = true;
     };
-  }, [activeSrc, shouldGenerateEyelids]);
+  }, [activeSrc, shouldGenerateEyelids, recoveryNonce]);
 
   // Периодическое естественное моргание (каждые 4–6 секунд на 110мс)
   useEffect(() => {
@@ -516,10 +694,10 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
   const furPreset = getFurPreset(appearance.furPresetId);
   const earringSide = appearance.earringSide ?? 'both';
 
-  // Чистое освещение без обрезанных drop-shadow и без фиолетового/розового квадратного свечения
+  // Чистое освещение без лишнего CSS filter в обычном дневном режиме (защита GPU-слоёв iOS WebKit)
   const sceneLightingFilter = isDimmed
     ? 'brightness(0.84) contrast(1.04) saturate(0.96)'
-    : 'brightness(0.99) contrast(1.02) saturate(1.02)';
+    : undefined;
 
   const baseFurFilter = (() => {
     const parts: string[] = [];
@@ -682,18 +860,24 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
               />
             )}
 
-            {/* z-10: Базовый слой тела (единый `<canvas>` базовый кот + ВЕРХ с подрезкой боков, либо чистый базовый окрас) */}
+            {/* z-10: Базовый слой тела (статический Vite-импорт по умолчанию либо единый `<canvas>` композит с гарантированным fallback) */}
             <div
               data-testid="kitten-base-body-layer"
               className="pointer-events-none absolute inset-0 z-10"
               style={{transform: 'translateZ(0px)'}}
             >
               <img
+                ref={bodyImgRef}
+                key={`body-${recoveryNonce}`}
                 src={renderedBodySrc}
                 alt={isCurledSleeping ? 'Спящий калачиком котёнок из Муррграда' : 'Котёнок из Муррграда'}
-                referrerPolicy="no-referrer"
                 draggable={false}
-                onError={() => setImgErrorSrc(activeSrc)}
+                onLoad={(e) => {
+                  if (e.currentTarget.naturalWidth > 0) {
+                    lastValidBodySrcRef.current = renderedBodySrc;
+                  }
+                }}
+                onError={() => handleSpriteImageError(renderedBodySrc)}
                 style={{
                   opacity: 1,
                   imageRendering: 'pixelated',
@@ -747,10 +931,14 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
                 }}
               >
                 <img
+                  ref={headChinImgRef}
+                  key={`chin-${recoveryNonce}`}
                   src={activeSrc}
                   alt=""
                   draggable={false}
+                  onError={() => handleSpriteImageError(activeSrc)}
                   style={{
+                    opacity: 1,
                     imageRendering: 'pixelated',
                     filter: baseFurFilter === 'none' ? undefined : baseFurFilter,
                   }}

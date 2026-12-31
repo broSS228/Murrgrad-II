@@ -26,7 +26,7 @@ function collectPublicFiles(publicDir: string, subDirs: string[]): string[] {
 }
 
 function publicAssetsManifestPlugin(): Plugin {
-  const publicDir = path.resolve(__dirname, 'public');
+  const publicDir = path.resolve(import.meta.dirname, 'public');
   const subDirs = ['assets', 'audio'];
 
   return {
@@ -41,7 +41,7 @@ function publicAssetsManifestPlugin(): Plugin {
     },
     closeBundle(error?: Error) {
       if (error) return;
-      const distDir = path.resolve(__dirname, 'dist');
+      const distDir = path.resolve(import.meta.dirname, 'dist');
       if (!fs.existsSync(distDir)) return;
       const files = collectPublicFiles(publicDir, subDirs);
       fs.writeFileSync(
@@ -89,6 +89,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,webp,svg,woff,woff2,json}'],
           globIgnores: ['**/src/assets/**'],
@@ -137,8 +140,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -152,7 +155,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {

@@ -25,7 +25,11 @@ import {
   JAW_CONTOUR_POINTS,
   prepareBaseKittenTexture,
 } from './garmentExtractor';
-import {getPreloadedImage} from './assetPreloader';
+import {
+  invalidatePreloadedImage,
+  isValidLoadedImage,
+  preloadPriorityImage,
+} from './assetPreloader';
 
 export interface PolaroidPhotoResult {
   dataUrl: string;
@@ -208,19 +212,13 @@ export function formatPolaroidDateStamp(date: Date): string {
   return `${dd}.${mm}.${yyyy}`;
 }
 
-function loadImg(src: string): Promise<HTMLImageElement> {
-  const preloaded = getPreloadedImage(src);
-  if (preloaded && preloaded.complete && preloaded.naturalWidth > 0) {
-    return Promise.resolve(preloaded);
+async function loadImg(src: string): Promise<HTMLImageElement> {
+  const loaded = await preloadPriorityImage(src);
+  if (!isValidLoadedImage(loaded)) {
+    invalidatePreloadedImage(src);
+    throw new Error(`Failed to load image: ${src}`);
   }
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
-    img.src = src;
-  });
+  return loaded;
 }
 
 async function tryLoadImg(src: string | null | undefined): Promise<HTMLImageElement | null> {

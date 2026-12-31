@@ -9,11 +9,74 @@
  *    для быстрого моргания (`blink`) и счастливых жмурок при поглаживании (`happy`).
  */
 
-import {getPreloadedImage} from './assetPreloader';
+import {
+  invalidatePreloadedImage,
+  isValidLoadedImage,
+  preloadPriorityImage,
+} from './assetPreloader';
 
 const CANVAS_SIZE = 512;
 const EYELID_CANVAS_SIZE = 128;
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{6})$/;
+export const MAX_SPRITE_CACHE_ENTRIES = 30;
+export const MIN_VALID_OPAQUE_PIXELS = 100;
+
+export class LruCache<K, V> {
+  private readonly store = new Map<K, V>();
+  readonly maxEntries: number;
+
+  constructor(maxEntries: number = MAX_SPRITE_CACHE_ENTRIES) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
+
+  get(key: K): V | undefined {
+    const value = this.store.get(key);
+    if (value === undefined) return undefined;
+    // Обновляем порядок использования (LRU)
+    this.store.delete(key);
+    this.store.set(key, value);
+    return value;
+  }
+
+  set(key: K, value: V): void {
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.store.delete(oldestKey);
+      }
+    }
+    this.store.set(key, value);
+  }
+
+  delete(key: K): boolean {
+    return this.store.delete(key);
+  }
+
+  deleteMatching(predicate: (key: K, value: V) => boolean): number {
+    let removed = 0;
+    for (const [k, v] of Array.from(this.store.entries())) {
+      if (predicate(k, v)) {
+        this.store.delete(k);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+
+  get size(): number {
+    return this.store.size;
+  }
+
+  keys(): K[] {
+    return Array.from(this.store.keys());
+  }
+}
 
 export interface PixelEyelidTextures {
   blink: string;
@@ -57,22 +120,20 @@ function normalizeGarmentOptions(
   };
 }
 
-const garmentCache = new Map<string, string>();
+const garmentCache = new LruCache<string, string>(MAX_SPRITE_CACHE_ENTRIES);
 const garmentInFlight = new Map<string, Promise<string>>();
 
-const compositeCache = new Map<string, string>();
+const compositeCache = new LruCache<string, string>(MAX_SPRITE_CACHE_ENTRIES);
 const compositeInFlight = new Map<string, Promise<string>>();
 
-const recolorCache = new Map<string, string>();
+const recolorCache = new LruCache<string, string>(MAX_SPRITE_CACHE_ENTRIES);
 const recolorInFlight = new Map<string, Promise<string>>();
 
-const baseKittenCache = new Map<string, string>();
+const baseKittenCache = new LruCache<string, string>(MAX_SPRITE_CACHE_ENTRIES);
 const baseKittenInFlight = new Map<string, Promise<string>>();
 
-const eyelidCache = new Map<string, PixelEyelidTextures>();
+const eyelidCache = new LruCache<string, PixelEyelidTextures>(MAX_SPRITE_CACHE_ENTRIES);
 const eyelidInFlight = new Map<string, Promise<PixelEyelidTextures>>();
-
-const imageElementCache = new Map<string, Promise<HTMLImageElement>>();
 
 /**
  * Эталонные границы канонического спрайта `kitten-ginger.webp` на холсте 512×512
@@ -2739,29 +2800,41 @@ export function buildPixelEyelidBuffer(
   return out;
 }
 
-function loadImageCached(src: string): Promise<HTMLImageElement> {
-  const preloaded = getPreloadedImage(src);
-  if (preloaded) {
-    return Promise.resolve(preloaded);
+/**
+ * Подсчитывает количество непрозрачных пикселей (`alpha >= minAlpha`) в RGBA-буфере.
+ * Используется как страховка от кэширования пустого/битого холста на iOS Safari.
+ */
+export function countOpaquePixels(rgba: Uint8ClampedArray, minAlpha: number = 20): number {
+  let count = 0;
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] >= minAlpha) {
+      count++;
+    }
   }
+  return count;
+}
 
-  const existing = imageElementCache.get(src);
-  if (existing) return existing;
+/**
+ * Явно освобождает GPU-буфер временного `<canvas>` (критично для iOS Safari WebKit,
+ * где превышение лимита ~224–384MB на холсты тихо превращает последующие рендеры в пустоту).
+ */
+export function releaseCanvas(canvas: HTMLCanvasElement | null | undefined): void {
+  if (!canvas) return;
+  try {
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // Игнорируем возможные ограничения окружения
+  }
+}
 
-  const promise = new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => {
-      imageElementCache.delete(src);
-      reject(new Error(`Failed to load image: ${src}`));
-    };
-    img.src = src;
-  });
-
-  imageElementCache.set(src, promise);
-  return promise;
+async function loadImageCached(src: string): Promise<HTMLImageElement> {
+  const img = await preloadPriorityImage(src);
+  if (!isValidLoadedImage(img)) {
+    invalidatePreloadedImage(src);
+    throw new Error(`Invalid or unloaded image: ${src}`);
+  }
+  return img;
 }
 
 function createCanvas(size: number): {
@@ -2773,6 +2846,7 @@ function createCanvas(size: number): {
   canvas.height = size;
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   if (!ctx) {
+    releaseCanvas(canvas);
     throw new Error('Canvas 2D context unavailable');
   }
   ctx.imageSmoothingEnabled = false;
@@ -2780,30 +2854,91 @@ function createCanvas(size: number): {
 }
 
 /**
- * Быстро сериализует HTMLCanvasElement в blob:-URL вне главного потока (намного
- * быстрее и экономнее по RAM, чем base64 dataURL на iOS Safari / Retina @3x).
- * При отсутствии toBlob или URL.createObjectURL безопасно откатывается на toDataURL.
+ * Безопасно сериализует `<canvas>` в стабильный `data:image/png` (без протухающих `blob:` URL на iOS Safari),
+ * проверяя, что итоговый буфер не пустой (`opaqueCount > minOpaquePixels`).
+ * При провале проверки бросает исключение — пустая/битая картинка НИКОГДА не попадает в кэш.
  */
-function canvasToBlobUrl(canvas: HTMLCanvasElement): Promise<string> {
-  if (typeof canvas.toBlob !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-    return Promise.resolve(canvas.toDataURL('image/png'));
-  }
-  return new Promise<string>((resolve) => {
-    try {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            resolve(URL.createObjectURL(blob));
-          } else {
-            resolve(canvas.toDataURL('image/png'));
-          }
-        },
-        'image/png',
+export function canvasToSafeDataUrl(
+  canvas: HTMLCanvasElement,
+  rgba?: Uint8ClampedArray,
+  minOpaquePixels: number = MIN_VALID_OPAQUE_PIXELS,
+): string {
+  if (rgba) {
+    const opaqueCount = countOpaquePixels(rgba);
+    if (opaqueCount <= minOpaquePixels) {
+      throw new Error(
+        `Refusing to cache empty or transparent canvas (opaque=${opaqueCount}, min=${minOpaquePixels})`,
       );
-    } catch {
-      resolve(canvas.toDataURL('image/png'));
     }
-  });
+  }
+  const dataUrl = canvas.toDataURL('image/png');
+  if (!dataUrl || !dataUrl.startsWith('data:image/png') || dataUrl.length < 64) {
+    throw new Error('Canvas serialization produced an empty PNG data URL');
+  }
+  return dataUrl;
+}
+
+/**
+ * Принудительно очищает все записи кэша, связанные со сломанным/протухшим `src`,
+ * чтобы `KittenCharacter` мог мгновенно самовосстановиться при `onError` или `visibilitychange`.
+ */
+export function invalidateKittenTextureCaches(targetSrc?: string): void {
+  if (!targetSrc) {
+    baseKittenCache.clear();
+    compositeCache.clear();
+    garmentCache.clear();
+    recolorCache.clear();
+    eyelidCache.clear();
+    headAccessoryCache.clear();
+    earAccessoryCache.clear();
+    return;
+  }
+  invalidatePreloadedImage(targetSrc);
+  const matches = (k: string, v: string) => k.includes(targetSrc) || v === targetSrc;
+  baseKittenCache.deleteMatching(matches);
+  compositeCache.deleteMatching(matches);
+  garmentCache.deleteMatching(matches);
+  recolorCache.deleteMatching(matches);
+  eyelidCache.deleteMatching(
+    (k, v) => k.includes(targetSrc) || v.blink === targetSrc || v.happy === targetSrc,
+  );
+  headAccessoryCache.deleteMatching(
+    (k, v) => k.includes(targetSrc) || v.layerUrl === targetSrc || v.previewUrl === targetSrc,
+  );
+  earAccessoryCache.deleteMatching(
+    (k, v) => k.includes(targetSrc) || v.layerUrl === targetSrc || v.previewUrl === targetSrc,
+  );
+}
+
+export function resetSpriteCachesForTests(): void {
+  invalidateKittenTextureCaches();
+  garmentInFlight.clear();
+  compositeInFlight.clear();
+  recolorInFlight.clear();
+  baseKittenInFlight.clear();
+  eyelidInFlight.clear();
+  headAccessoryInFlight.clear();
+  earAccessoryInFlight.clear();
+}
+
+export function getSpriteCacheStatsForTests(): {
+  garment: number;
+  composite: number;
+  recolor: number;
+  baseKitten: number;
+  eyelid: number;
+  headAccessory: number;
+  earAccessory: number;
+} {
+  return {
+    garment: garmentCache.size,
+    composite: compositeCache.size,
+    recolor: recolorCache.size,
+    baseKitten: baseKittenCache.size,
+    eyelid: eyelidCache.size,
+    headAccessory: headAccessoryCache.size,
+    earAccessory: earAccessoryCache.size,
+  };
 }
 
 export function buildGarmentCacheKey(
@@ -3081,35 +3216,45 @@ export async function extractFittedGarment(
     ]);
 
     const rawDressed = createCanvas(CANVAS_SIZE);
-    const {ctx: baseCtx} = createCanvas(CANVAS_SIZE);
+    const {canvas: baseCanvas, ctx: baseCtx} = createCanvas(CANVAS_SIZE);
+    let alignedCanvas: HTMLCanvasElement | null = null;
 
-    rawDressed.ctx.drawImage(dressedImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    try {
+      rawDressed.ctx.drawImage(dressedImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    // 1. Автонормализация по голове к каноническому котёнку ДО вырезки ткани
-    const {canvas: dressedCanvas, ctx: dressedCtx} = alignCanvasToCanonicalKitten(
-      rawDressed.canvas,
-      rawDressed.ctx,
-      normalized.coversFeet,
-      normalized.alignTransform,
-    );
+      // 1. Автонормализация по голове к каноническому котёнку ДО вырезки ткани
+      const {canvas: dressedCanvas, ctx: dressedCtx} = alignCanvasToCanonicalKitten(
+        rawDressed.canvas,
+        rawDressed.ctx,
+        normalized.coversFeet,
+        normalized.alignTransform,
+      );
+      if (dressedCanvas !== rawDressed.canvas) {
+        alignedCanvas = dressedCanvas;
+      }
 
-    const dressedData = dressedCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const dressedData = dressedCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    // 2. 4-связный flood-fill удаления рыжей шерсти + морфологическое открытие + жёсткая непрозрачность ткани
-    extractGarmentPixelsBuffer(
-      dressedData.data,
-      baseData.data,
-      CANVAS_SIZE,
-      CANVAS_SIZE,
-      normalized,
-    );
+      // 2. 4-связный flood-fill удаления рыжей шерсти + морфологическое открытие + жёсткая непрозрачность ткани
+      extractGarmentPixelsBuffer(
+        dressedData.data,
+        baseData.data,
+        CANVAS_SIZE,
+        CANVAS_SIZE,
+        normalized,
+      );
 
-    dressedCtx.putImageData(dressedData, 0, 0);
-    const objectUrl = await canvasToBlobUrl(dressedCanvas);
-    garmentCache.set(key, objectUrl);
-    return objectUrl;
+      dressedCtx.putImageData(dressedData, 0, 0);
+      const dataUrl = canvasToSafeDataUrl(dressedCanvas, dressedData.data, MIN_VALID_OPAQUE_PIXELS);
+      garmentCache.set(key, dataUrl);
+      return dataUrl;
+    } finally {
+      releaseCanvas(rawDressed.canvas);
+      releaseCanvas(baseCanvas);
+      releaseCanvas(alignedCanvas);
+    }
   })();
 
   garmentInFlight.set(key, task);
@@ -3166,28 +3311,33 @@ export async function compositeKittenWithGarment(
     ]);
 
     const {canvas: baseCanvas, ctx: baseCtx} = createCanvas(CANVAS_SIZE);
-    const {ctx: garmentCtx} = createCanvas(CANVAS_SIZE);
+    const {canvas: garmentCanvas, ctx: garmentCtx} = createCanvas(CANVAS_SIZE);
 
-    baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    garmentCtx.drawImage(garmentImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    try {
+      baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      garmentCtx.drawImage(garmentImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const garmentData = garmentCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const garmentData = garmentCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const composited = compositeKittenWithGarmentBuffer(
-      baseData.data,
-      garmentData.data,
-      CANVAS_SIZE,
-      CANVAS_SIZE,
-      normalized,
-    );
+      const composited = compositeKittenWithGarmentBuffer(
+        baseData.data,
+        garmentData.data,
+        CANVAS_SIZE,
+        CANVAS_SIZE,
+        normalized,
+      );
 
-    baseData.data.set(composited);
-    baseCtx.putImageData(baseData, 0, 0);
+      baseData.data.set(composited);
+      baseCtx.putImageData(baseData, 0, 0);
 
-    const objectUrl = await canvasToBlobUrl(baseCanvas);
-    compositeCache.set(key, objectUrl);
-    return objectUrl;
+      const dataUrl = canvasToSafeDataUrl(baseCanvas, baseData.data, MIN_VALID_OPAQUE_PIXELS);
+      compositeCache.set(key, dataUrl);
+      return dataUrl;
+    } finally {
+      releaseCanvas(baseCanvas);
+      releaseCanvas(garmentCanvas);
+    }
   })();
 
   compositeInFlight.set(key, task);
@@ -3236,40 +3386,45 @@ export async function recolorWhiteKitten(
 
     const whiteImg = await loadImageCached(whiteSrc);
     const {canvas, ctx} = createCanvas(CANVAS_SIZE);
-    ctx.drawImage(whiteImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const imgData = ctx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const pixels = imgData.data;
-    const [tintR, tintG, tintB] = rgb;
+    try {
+      ctx.drawImage(whiteImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    for (let y = 0; y < CANVAS_SIZE; y++) {
-      const ny = y / CANVAS_SIZE;
-      const rowOffset = y * CANVAS_SIZE;
-      for (let x = 0; x < CANVAS_SIZE; x++) {
-        const idx = (rowOffset + x) * 4;
-        const a = pixels[idx + 3];
-        if (a === 0) continue;
+      const imgData = ctx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const pixels = imgData.data;
+      const [tintR, tintG, tintB] = rgb;
 
-        const nx = x / CANVAS_SIZE;
-        const r = pixels[idx];
-        const g = pixels[idx + 1];
-        const b = pixels[idx + 2];
+      for (let y = 0; y < CANVAS_SIZE; y++) {
+        const ny = y / CANVAS_SIZE;
+        const rowOffset = y * CANVAS_SIZE;
+        for (let x = 0; x < CANVAS_SIZE; x++) {
+          const idx = (rowOffset + x) * 4;
+          const a = pixels[idx + 3];
+          if (a === 0) continue;
 
-        if (shouldSkipFurRecolorPixel(nx, ny, r, g, b, a)) {
-          continue;
+          const nx = x / CANVAS_SIZE;
+          const r = pixels[idx];
+          const g = pixels[idx + 1];
+          const b = pixels[idx + 2];
+
+          if (shouldSkipFurRecolorPixel(nx, ny, r, g, b, a)) {
+            continue;
+          }
+
+          const [nr, ng, nb] = tintFurPixel(r, g, b, tintR, tintG, tintB, strength);
+          pixels[idx] = nr;
+          pixels[idx + 1] = ng;
+          pixels[idx + 2] = nb;
         }
-
-        const [nr, ng, nb] = tintFurPixel(r, g, b, tintR, tintG, tintB, strength);
-        pixels[idx] = nr;
-        pixels[idx + 1] = ng;
-        pixels[idx + 2] = nb;
       }
-    }
 
-    ctx.putImageData(imgData, 0, 0);
-    const objectUrl = await canvasToBlobUrl(canvas);
-    recolorCache.set(key, objectUrl);
-    return objectUrl;
+      ctx.putImageData(imgData, 0, 0);
+      const dataUrl = canvasToSafeDataUrl(canvas, pixels, MIN_VALID_OPAQUE_PIXELS);
+      recolorCache.set(key, dataUrl);
+      return dataUrl;
+    } finally {
+      releaseCanvas(canvas);
+    }
   })();
 
   recolorInFlight.set(key, task);
@@ -3649,50 +3804,55 @@ export async function prepareBaseKittenTexture(params: PrepareBaseKittenParams):
 
     const baseImg = await loadImageCached(params.baseSrc);
     const {canvas, ctx} = createCanvas(CANVAS_SIZE);
-    ctx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const imgData = ctx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const pixels = imgData.data;
+    try {
+      ctx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    // 1. Закрываем любые внутренние прозрачные/полупрозрачные дыры в базовом силуэте
-    sealInteriorSilhouetteHoles(pixels, CANVAS_SIZE, CANVAS_SIZE);
+      const imgData = ctx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const pixels = imgData.data;
 
-    // 2. Кастомная перекраска белой шерсти (multiply 65%)
-    const customRgb = params.customFurColor ? hexToRgb(params.customFurColor) : null;
-    if (customRgb) {
-      const [tintR, tintG, tintB] = customRgb;
-      for (let y = 0; y < CANVAS_SIZE; y++) {
-        const ny = y / CANVAS_SIZE;
-        const rowOffset = y * CANVAS_SIZE;
-        for (let x = 0; x < CANVAS_SIZE; x++) {
-          const idx = (rowOffset + x) * 4;
-          const a = pixels[idx + 3];
-          if (a === 0) continue;
-          const r = pixels[idx];
-          const g = pixels[idx + 1];
-          const b = pixels[idx + 2];
-          if (shouldSkipFurRecolorPixel(x / CANVAS_SIZE, ny, r, g, b, a)) continue;
-          const [nr, ng, nb] = tintFurPixel(r, g, b, tintR, tintG, tintB, 0.65);
-          pixels[idx] = nr;
-          pixels[idx + 1] = ng;
-          pixels[idx + 2] = nb;
+      // 1. Закрываем любые внутренние прозрачные/полупрозрачные дыры в базовом силуэте
+      sealInteriorSilhouetteHoles(pixels, CANVAS_SIZE, CANVAS_SIZE);
+
+      // 2. Кастомная перекраска белой шерсти (multiply 65%)
+      const customRgb = params.customFurColor ? hexToRgb(params.customFurColor) : null;
+      if (customRgb) {
+        const [tintR, tintG, tintB] = customRgb;
+        for (let y = 0; y < CANVAS_SIZE; y++) {
+          const ny = y / CANVAS_SIZE;
+          const rowOffset = y * CANVAS_SIZE;
+          for (let x = 0; x < CANVAS_SIZE; x++) {
+            const idx = (rowOffset + x) * 4;
+            const a = pixels[idx + 3];
+            if (a === 0) continue;
+            const r = pixels[idx];
+            const g = pixels[idx + 1];
+            const b = pixels[idx + 2];
+            if (shouldSkipFurRecolorPixel(x / CANVAS_SIZE, ny, r, g, b, a)) continue;
+            const [nr, ng, nb] = tintFurPixel(r, g, b, tintR, tintG, tintB, 0.65);
+            pixels[idx] = nr;
+            pixels[idx + 1] = ng;
+            pixels[idx + 2] = nb;
+          }
         }
       }
-    }
 
-    // 3. Попиксельная перекраска строго радужек глаз (0% изменения бликов, белка, зрачка и шерсти)
-    if (!params.skipEyeRecolor) {
-      const leftHex = params.leftEyeId !== 'purple' ? params.leftEyeHex : null;
-      const rightHex = params.rightEyeId !== 'purple' ? params.rightEyeHex : null;
-      if (leftHex || rightHex) {
-        recolorKittenEyesBuffer(pixels, CANVAS_SIZE, CANVAS_SIZE, leftHex, rightHex);
+      // 3. Попиксельная перекраска строго радужек глаз (0% изменения бликов, белка, зрачка и шерсти)
+      if (!params.skipEyeRecolor) {
+        const leftHex = params.leftEyeId !== 'purple' ? params.leftEyeHex : null;
+        const rightHex = params.rightEyeId !== 'purple' ? params.rightEyeHex : null;
+        if (leftHex || rightHex) {
+          recolorKittenEyesBuffer(pixels, CANVAS_SIZE, CANVAS_SIZE, leftHex, rightHex);
+        }
       }
-    }
 
-    ctx.putImageData(imgData, 0, 0);
-    const objectUrl = await canvasToBlobUrl(canvas);
-    baseKittenCache.set(key, objectUrl);
-    return objectUrl;
+      ctx.putImageData(imgData, 0, 0);
+      const dataUrl = canvasToSafeDataUrl(canvas, pixels, MIN_VALID_OPAQUE_PIXELS);
+      baseKittenCache.set(key, dataUrl);
+      return dataUrl;
+    } finally {
+      releaseCanvas(canvas);
+    }
   })();
 
   baseKittenInFlight.set(key, task);
@@ -3724,20 +3884,30 @@ export async function generatePixelEyelids(baseFurSrc: string): Promise<PixelEye
     }
 
     const baseImg = await loadImageCached(baseFurSrc);
-    const {ctx: srcCtx} = createCanvas(EYELID_CANVAS_SIZE);
-    srcCtx.drawImage(baseImg, 0, 0, EYELID_CANVAS_SIZE, EYELID_CANVAS_SIZE);
-    const srcRgba = srcCtx.getImageData(0, 0, EYELID_CANVAS_SIZE, EYELID_CANVAS_SIZE).data;
+    const {canvas: srcCanvas, ctx: srcCtx} = createCanvas(EYELID_CANVAS_SIZE);
+    let srcRgba: Uint8ClampedArray;
+    try {
+      srcCtx.drawImage(baseImg, 0, 0, EYELID_CANVAS_SIZE, EYELID_CANVAS_SIZE);
+      srcRgba = srcCtx.getImageData(0, 0, EYELID_CANVAS_SIZE, EYELID_CANVAS_SIZE).data;
+    } finally {
+      releaseCanvas(srcCanvas);
+    }
 
-    const renderMode = async (mode: 'blink' | 'happy'): Promise<string> => {
+    const renderMode = (mode: 'blink' | 'happy'): string => {
       const {canvas, ctx} = createCanvas(EYELID_CANVAS_SIZE);
-      const buf = buildPixelEyelidBuffer(srcRgba, EYELID_CANVAS_SIZE, mode);
-      const outImg = ctx.createImageData(EYELID_CANVAS_SIZE, EYELID_CANVAS_SIZE);
-      outImg.data.set(buf);
-      ctx.putImageData(outImg, 0, 0);
-      return canvasToBlobUrl(canvas);
+      try {
+        const buf = buildPixelEyelidBuffer(srcRgba, EYELID_CANVAS_SIZE, mode);
+        const outImg = ctx.createImageData(EYELID_CANVAS_SIZE, EYELID_CANVAS_SIZE);
+        outImg.data.set(buf);
+        ctx.putImageData(outImg, 0, 0);
+        return canvasToSafeDataUrl(canvas, buf, MIN_VALID_OPAQUE_PIXELS);
+      } finally {
+        releaseCanvas(canvas);
+      }
     };
 
-    const [blinkUrl, happyUrl] = await Promise.all([renderMode('blink'), renderMode('happy')]);
+    const blinkUrl = renderMode('blink');
+    const happyUrl = renderMode('happy');
     const result: PixelEyelidTextures = {
       blink: blinkUrl,
       happy: happyUrl,
@@ -3768,9 +3938,9 @@ export interface ExtractedAccessoryAsset {
 }
 
 const ACCESSORY_PREVIEW_SIZE = 192;
-const headAccessoryCache = new Map<string, ExtractedAccessoryAsset>();
+const headAccessoryCache = new LruCache<string, ExtractedAccessoryAsset>(MAX_SPRITE_CACHE_ENTRIES);
 const headAccessoryInFlight = new Map<string, Promise<ExtractedAccessoryAsset>>();
-const earAccessoryCache = new Map<string, ExtractedAccessoryAsset>();
+const earAccessoryCache = new LruCache<string, ExtractedAccessoryAsset>(MAX_SPRITE_CACHE_ENTRIES);
 const earAccessoryInFlight = new Map<string, Promise<ExtractedAccessoryAsset>>();
 
 /**
@@ -3886,76 +4056,84 @@ function findOpaqueBounds(
   return {minX, minY, maxX, maxY};
 }
 
-async function buildTightSquarePreview(
+function buildTightSquarePreview(
   srcCanvas: HTMLCanvasElement,
   bounds: {minX: number; minY: number; maxX: number; maxY: number} | null,
-): Promise<string> {
+): string {
   if (!bounds) {
-    return canvasToBlobUrl(srcCanvas);
+    return canvasToSafeDataUrl(srcCanvas);
   }
   const {canvas, ctx} = createCanvas(ACCESSORY_PREVIEW_SIZE);
-  const bw = Math.max(1, bounds.maxX - bounds.minX + 1);
-  const bh = Math.max(1, bounds.maxY - bounds.minY + 1);
-  const pad = Math.round(ACCESSORY_PREVIEW_SIZE * 0.1);
-  const avail = ACCESSORY_PREVIEW_SIZE - pad * 2;
-  const scale = Math.min(avail / bw, avail / bh);
-  const dw = Math.round(bw * scale);
-  const dh = Math.round(bh * scale);
-  const dx = Math.round((ACCESSORY_PREVIEW_SIZE - dw) / 2);
-  const dy = Math.round((ACCESSORY_PREVIEW_SIZE - dh) / 2);
+  try {
+    const bw = Math.max(1, bounds.maxX - bounds.minX + 1);
+    const bh = Math.max(1, bounds.maxY - bounds.minY + 1);
+    const pad = Math.round(ACCESSORY_PREVIEW_SIZE * 0.1);
+    const avail = ACCESSORY_PREVIEW_SIZE - pad * 2;
+    const scale = Math.min(avail / bw, avail / bh);
+    const dw = Math.round(bw * scale);
+    const dh = Math.round(bh * scale);
+    const dx = Math.round((ACCESSORY_PREVIEW_SIZE - dw) / 2);
+    const dy = Math.round((ACCESSORY_PREVIEW_SIZE - dh) / 2);
 
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(srcCanvas, bounds.minX, bounds.minY, bw, bh, dx, dy, dw, dh);
-  return canvasToBlobUrl(canvas);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(srcCanvas, bounds.minX, bounds.minY, bw, bh, dx, dy, dw, dh);
+    return canvasToSafeDataUrl(canvas);
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
 
-async function buildEarringsPairPreview(
+function buildEarringsPairPreview(
   srcCanvas: HTMLCanvasElement,
   pixels: Uint8ClampedArray,
   side: AccessoryEarringSide,
-): Promise<string> {
+): string {
   const midX = Math.floor(CANVAS_SIZE / 2);
   const leftBounds = side !== 'right' ? findOpaqueBounds(pixels, CANVAS_SIZE, CANVAS_SIZE, 0, midX - 1) : null;
   const rightBounds = side !== 'left' ? findOpaqueBounds(pixels, CANVAS_SIZE, CANVAS_SIZE, midX, CANVAS_SIZE - 1) : null;
 
   if (leftBounds && rightBounds) {
     const {canvas, ctx} = createCanvas(ACCESSORY_PREVIEW_SIZE);
-    const lw = Math.max(1, leftBounds.maxX - leftBounds.minX + 1);
-    const lh = Math.max(1, leftBounds.maxY - leftBounds.minY + 1);
-    const rw = Math.max(1, rightBounds.maxX - rightBounds.minX + 1);
-    const rh = Math.max(1, rightBounds.maxY - rightBounds.minY + 1);
+    try {
+      const lw = Math.max(1, leftBounds.maxX - leftBounds.minX + 1);
+      const lh = Math.max(1, leftBounds.maxY - leftBounds.minY + 1);
+      const rw = Math.max(1, rightBounds.maxX - rightBounds.minX + 1);
+      const rh = Math.max(1, rightBounds.maxY - rightBounds.minY + 1);
 
-    const padX = 14;
-    const gap = 14;
-    const padY = 16;
-    const slotW = (ACCESSORY_PREVIEW_SIZE - padX * 2 - gap) / 2;
-    const slotH = ACCESSORY_PREVIEW_SIZE - padY * 2;
-    const scale = Math.min(slotW / Math.max(lw, rw), slotH / Math.max(lh, rh));
+      const padX = 14;
+      const gap = 14;
+      const padY = 16;
+      const slotW = (ACCESSORY_PREVIEW_SIZE - padX * 2 - gap) / 2;
+      const slotH = ACCESSORY_PREVIEW_SIZE - padY * 2;
+      const scale = Math.min(slotW / Math.max(lw, rw), slotH / Math.max(lh, rh));
 
-    const dlw = Math.round(lw * scale);
-    const dlh = Math.round(lh * scale);
-    const drw = Math.round(rw * scale);
-    const drh = Math.round(rh * scale);
+      const dlw = Math.round(lw * scale);
+      const dlh = Math.round(lh * scale);
+      const drw = Math.round(rw * scale);
+      const drh = Math.round(rh * scale);
 
-    const totalW = dlw + gap + drw;
-    const startX = Math.round((ACCESSORY_PREVIEW_SIZE - totalW) / 2);
-    const leftY = Math.round((ACCESSORY_PREVIEW_SIZE - dlh) / 2);
-    const rightY = Math.round((ACCESSORY_PREVIEW_SIZE - drh) / 2);
+      const totalW = dlw + gap + drw;
+      const startX = Math.round((ACCESSORY_PREVIEW_SIZE - totalW) / 2);
+      const leftY = Math.round((ACCESSORY_PREVIEW_SIZE - dlh) / 2);
+      const rightY = Math.round((ACCESSORY_PREVIEW_SIZE - drh) / 2);
 
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(srcCanvas, leftBounds.minX, leftBounds.minY, lw, lh, startX, leftY, dlw, dlh);
-    ctx.drawImage(
-      srcCanvas,
-      rightBounds.minX,
-      rightBounds.minY,
-      rw,
-      rh,
-      startX + dlw + gap,
-      rightY,
-      drw,
-      drh,
-    );
-    return canvasToBlobUrl(canvas);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(srcCanvas, leftBounds.minX, leftBounds.minY, lw, lh, startX, leftY, dlw, dlh);
+      ctx.drawImage(
+        srcCanvas,
+        rightBounds.minX,
+        rightBounds.minY,
+        rw,
+        rh,
+        startX + dlw + gap,
+        rightY,
+        drw,
+        drh,
+      );
+      return canvasToSafeDataUrl(canvas);
+    } finally {
+      releaseCanvas(canvas);
+    }
   }
 
   return buildTightSquarePreview(srcCanvas, leftBounds ?? rightBounds);
@@ -4327,27 +4505,30 @@ export async function extractHeadAccessory(
     ]);
 
     const {canvas: accCanvas, ctx: accCtx} = createCanvas(CANVAS_SIZE);
-    const {ctx: baseCtx} = createCanvas(CANVAS_SIZE);
+    const {canvas: baseCanvas, ctx: baseCtx} = createCanvas(CANVAS_SIZE);
 
-    accCtx.drawImage(accImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    try {
+      accCtx.drawImage(accImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const accData = accCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const dPixels = accData.data;
+      const accData = accCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const dPixels = accData.data;
 
-    extractHeadAccessoryBuffer(dPixels, baseData.data, CANVAS_SIZE, CANVAS_SIZE);
-    accCtx.putImageData(accData, 0, 0);
+      extractHeadAccessoryBuffer(dPixels, baseData.data, CANVAS_SIZE, CANVAS_SIZE);
+      accCtx.putImageData(accData, 0, 0);
 
-    const bounds = findOpaqueBounds(dPixels, CANVAS_SIZE, CANVAS_SIZE);
-    const [layerUrl, previewUrl] = await Promise.all([
-      canvasToBlobUrl(accCanvas),
-      buildTightSquarePreview(accCanvas, bounds),
-    ]);
+      const bounds = findOpaqueBounds(dPixels, CANVAS_SIZE, CANVAS_SIZE);
+      const layerUrl = canvasToSafeDataUrl(accCanvas, dPixels, MIN_VALID_OPAQUE_PIXELS);
+      const previewUrl = buildTightSquarePreview(accCanvas, bounds);
 
-    const result: ExtractedAccessoryAsset = {layerUrl, previewUrl};
-    headAccessoryCache.set(key, result);
-    return result;
+      const result: ExtractedAccessoryAsset = {layerUrl, previewUrl};
+      headAccessoryCache.set(key, result);
+      return result;
+    } finally {
+      releaseCanvas(accCanvas);
+      releaseCanvas(baseCanvas);
+    }
   })();
 
   headAccessoryInFlight.set(key, task);
@@ -4459,26 +4640,30 @@ export async function extractEarAccessory(
     ]);
 
     const {canvas: accCanvas, ctx: accCtx} = createCanvas(CANVAS_SIZE);
-    const {ctx: baseCtx} = createCanvas(CANVAS_SIZE);
+    const {canvas: baseCanvas, ctx: baseCtx} = createCanvas(CANVAS_SIZE);
 
-    accCtx.drawImage(accImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    try {
+      accCtx.drawImage(accImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      baseCtx.drawImage(baseImg, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const accData = accCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    const dPixels = accData.data;
+      const accData = accCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const baseData = baseCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const dPixels = accData.data;
 
-    extractEarAccessoryBuffer(dPixels, baseData.data, CANVAS_SIZE, CANVAS_SIZE, side);
-    accCtx.putImageData(accData, 0, 0);
+      extractEarAccessoryBuffer(dPixels, baseData.data, CANVAS_SIZE, CANVAS_SIZE, side);
+      accCtx.putImageData(accData, 0, 0);
 
-    const [layerUrl, previewUrl] = await Promise.all([
-      canvasToBlobUrl(accCanvas),
-      buildEarringsPairPreview(accCanvas, dPixels, side),
-    ]);
+      // Для одиночной тонкой серьги (`left`/`right`) достаточно > 20 непрозрачных пикселей, но пустой холст (0 px) всегда отклоняется
+      const layerUrl = canvasToSafeDataUrl(accCanvas, dPixels, side === 'both' ? MIN_VALID_OPAQUE_PIXELS : 20);
+      const previewUrl = buildEarringsPairPreview(accCanvas, dPixels, side);
 
-    const result: ExtractedAccessoryAsset = {layerUrl, previewUrl};
-    earAccessoryCache.set(key, result);
-    return result;
+      const result: ExtractedAccessoryAsset = {layerUrl, previewUrl};
+      earAccessoryCache.set(key, result);
+      return result;
+    } finally {
+      releaseCanvas(accCanvas);
+      releaseCanvas(baseCanvas);
+    }
   })();
 
   earAccessoryInFlight.set(key, task);

@@ -60,12 +60,60 @@ function dedupeValidUrls(urls: Array<string | undefined | null>): string[] {
   );
 }
 
+export function isCrossOriginUrl(src: string): boolean {
+  if (!src || src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) {
+    return false;
+  }
+  if (!/^https?:\/\//i.test(src)) {
+    return false;
+  }
+  if (typeof window === 'undefined' || !window.location?.origin) {
+    return false;
+  }
+  try {
+    return new URL(src, window.location.origin).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function isValidLoadedImage(
+  img: HTMLImageElement | null | undefined,
+): img is HTMLImageElement {
+  return Boolean(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
+}
+
+export function invalidatePreloadedImage(src: string): void {
+  if (!src) return;
+  decodedImageCache.delete(src);
+  inFlightImageCache.delete(src);
+}
+
+export function resetPreloaderImageCachesForTests(): void {
+  decodedImageCache.clear();
+  inFlightImageCache.clear();
+  backgroundPreloadStarted = false;
+}
+
+export function getPreloaderCacheSnapshotForTests(): {
+  decodedKeys: string[];
+  inFlightKeys: string[];
+} {
+  return {
+    decodedKeys: Array.from(decodedImageCache.keys()),
+    inFlightKeys: Array.from(inFlightImageCache.keys()),
+  };
+}
+
 export function getPreloadedImage(src: string): HTMLImageElement | null {
   if (!src) return null;
   const cached = decodedImageCache.get(src);
-  if (cached && cached.complete && cached.naturalWidth > 0) {
+  if (!cached) return null;
+  if (isValidLoadedImage(cached)) {
     return cached;
   }
+  // iOS Safari может выгрузить декодированный битмап в фоне (`naturalWidth === 0`) — сразу чистим кэш
+  decodedImageCache.delete(src);
   return null;
 }
 
@@ -80,36 +128,53 @@ export function preloadPriorityImage(src: string): Promise<HTMLImageElement | nu
   const pending = inFlightImageCache.get(src);
   if (pending) return pending;
 
+  const setTimer =
+    typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+      ? window.setTimeout.bind(window)
+      : globalThis.setTimeout.bind(globalThis);
+  const clearTimer =
+    typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
+      ? window.clearTimeout.bind(window)
+      : globalThis.clearTimeout.bind(globalThis);
+
   const promise = new Promise<HTMLImageElement | null>((resolve) => {
     let settled = false;
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    // Единый same-origin режим без лишнего CORS-запроса: убирает двойную загрузку `.webp` в Service Worker
+    if (isCrossOriginUrl(src)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.decoding = 'async';
 
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timer);
+      clearTimer(timer);
       inFlightImageCache.delete(src);
-      if (ok && img.naturalWidth > 0) {
-        decodedImageCache.set(src, img);
+      if (ok && isValidLoadedImage(img)) {
+        if (!src.startsWith('data:')) {
+          decodedImageCache.set(src, img);
+        }
         resolve(img);
       } else {
+        decodedImageCache.delete(src);
         resolve(null);
       }
     };
 
-    const timer = window.setTimeout(() => finish(false), PER_ASSET_TIMEOUT_MS);
+    const timer = setTimer(() => finish(false), PER_ASSET_TIMEOUT_MS);
 
     img.onload = () => {
-      if (typeof img.decode === 'function') {
-        void img
-          .decode()
-          .then(() => finish(true))
-          .catch(() => finish(true));
-      } else {
-        finish(true);
-      }
+      void (async () => {
+        if (typeof img.decode === 'function') {
+          try {
+            await img.decode();
+          } catch {
+            // iOS Safari может бросать EncodingError на валидном .webp — продолжаем, если naturalWidth > 0
+          }
+        }
+        finish(isValidLoadedImage(img));
+      })();
     };
     img.onerror = () => finish(false);
     img.src = src;
