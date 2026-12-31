@@ -213,6 +213,13 @@ export interface FittedGarmentConfig {
   coversLegs: boolean;
   shortSleeves?: boolean;
   coversFeet?: boolean;
+  isTankTop?: boolean;
+  /**
+   * Детерминированная калибровка выравнивания строго по голове (`y ∈ [8%, 42%]`)
+   * относительно эталонного `kitten-ginger.webp` (512×512).
+   * У остальных 25 канонических спрайтов IoU ≥ 99.8% при `{scale: 1, dx: 0, dy: 0}`.
+   */
+  alignTransform?: {scale: number; dx: number; dy: number};
 }
 
 /**
@@ -248,6 +255,7 @@ export const FITTED_GARMENTS: Record<string, FittedGarmentConfig> = {
     coversLegs: false,
     shortSleeves: false,
     coversFeet: false,
+    alignTransform: {scale: 1.005, dx: -1, dy: 5},
   },
   plaid_flannel: {
     id: 'plaid_flannel',
@@ -262,6 +270,7 @@ export const FITTED_GARMENTS: Record<string, FittedGarmentConfig> = {
     coversLegs: false,
     shortSleeves: false,
     coversFeet: false,
+    alignTransform: {scale: 1.0, dx: 0, dy: 11},
   },
   oversize_sweater: {
     id: 'pink_sweater',
@@ -269,6 +278,7 @@ export const FITTED_GARMENTS: Record<string, FittedGarmentConfig> = {
     coversLegs: false,
     shortSleeves: false,
     coversFeet: false,
+    alignTransform: {scale: 1.0, dx: 0, dy: 11},
   },
   y2k_street_set: {
     id: 'y2k_street_set',
@@ -276,6 +286,7 @@ export const FITTED_GARMENTS: Record<string, FittedGarmentConfig> = {
     coversLegs: true,
     shortSleeves: false,
     coversFeet: false,
+    alignTransform: {scale: 0.995, dx: 1, dy: 21},
   },
   russia_tee: {
     id: 'russia_tee',
@@ -381,6 +392,7 @@ export const FITTED_GARMENTS: Record<string, FittedGarmentConfig> = {
     coversLegs: true,
     shortSleeves: true,
     coversFeet: false,
+    isTankTop: true,
   },
   outfit_acab_tee: {
     id: 'outfit_acab_tee',
@@ -447,6 +459,22 @@ export const HEAD_EXTRACTED_ACCESSORIES: Record<string, string> = {
   mythic_ps1_halo: accHaloPs1Img,
   mythic_cyber_crown: accCrown1999Img,
 };
+
+/**
+ * Базовая вертикальная подгонка вырезанных 3D-аксессуаров головы (в % контейнера котёнка),
+ * чтобы венок и ободок сидели ровно на макушке у основания ушек и не съезжали на брови/глаза.
+ */
+export const HEAD_EXTRACTED_OFFSETS: Record<string, {x: number; y: number; scale: number}> = {
+  valentine_heart_headband: {x: 0, y: -1.4, scale: 1},
+  march8_flower_crown: {x: 0, y: -2.6, scale: 1},
+  mythic_ps1_halo: {x: 0, y: 0, scale: 1},
+  mythic_cyber_crown: {x: 0, y: 0, scale: 1},
+};
+
+export function getHeadAccessoryOffset(itemId?: string): {x: number; y: number; scale: number} {
+  if (!itemId) return {x: 0, y: 0, scale: 1};
+  return HEAD_EXTRACTED_OFFSETS[itemId] ?? {x: 0, y: 0, scale: 1};
+}
 
 export function getHeadAccessorySprite(itemId?: string): string | null {
   if (!itemId) return null;
@@ -533,16 +561,16 @@ export const PS2_LAYER_ANCHORS = {
   rightEye: {left: 58.5, top: 31, size: 7.4},
   thrasherRacing: {left: 50, top: 50, width: 100},
   thrasherRacingBack: {left: 50, top: 62, width: 58},
-  chokerRing: {left: 50, top: 46.8, width: 24},
-  chokerHeart: {left: 50, top: 47.0, width: 24},
-  chainLayeredCross: {left: 50, top: 53.5, width: 25},
-  pendantBee: {left: 50, top: 47.0, width: 26},
-  pendantCordStone: {left: 50, top: 49.5, width: 23.5},
+  chokerRing: {left: 50, top: 48.0, width: 21.8},
+  chokerHeart: {left: 50, top: 48.4, width: 21.4},
+  chainLayeredCross: {left: 50, top: 54.4, width: 23.6},
+  pendantBee: {left: 50, top: 48.8, width: 22.8},
+  pendantCordStone: {left: 50, top: 50.8, width: 22.2},
   earringCross: {leftX: 31.2, rightX: 68.8, top: 21, width: 7.5},
-  y2kGlasses: {left: 50, top: 31.8, width: 35},
-  glassesPinkY2k: {left: 50, top: 31.6, width: 34},
-  glassesRoundRed: {left: 50, top: 31.8, width: 34},
-  glassesSquareBlack: {left: 50, top: 31.8, width: 36},
+  y2kGlasses: {left: 50, top: 31.25, width: 37.6},
+  glassesPinkY2k: {left: 50, top: 31.25, width: 35.8},
+  glassesRoundRed: {left: 50, top: 31.1, width: 35.0},
+  glassesSquareBlack: {left: 50, top: 31.1, width: 34.4},
   winterBeanie: {left: 50, top: 15.2, width: 31.5},
   blackCap: {left: 50, top: 14.2, width: 35},
 } as const;

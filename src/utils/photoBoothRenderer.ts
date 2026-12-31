@@ -1,11 +1,14 @@
 import {
   ASSETS,
   getEarAccessorySprite,
+  getEyePreset,
   getFittedGarmentConfig,
+  getHeadAccessoryOffset,
   getHeadAccessorySprite,
   PS2_LAYER_ANCHORS,
   PS2_STATIC_ASSETS,
   resolveKittenSprite,
+  type FittedGarmentConfig,
 } from '../config/assets';
 import {isUnderChinChain} from '../components/KittenOutfitOverlay';
 import type {
@@ -15,9 +18,12 @@ import type {
   LayerCalibrationMap,
 } from '../game/gameLogic';
 import {
+  compositeKittenWithGarment,
   extractEarAccessory,
+  extractFittedGarment,
   extractHeadAccessory,
-  recolorWhiteKitten,
+  JAW_CONTOUR_POINTS,
+  prepareBaseKittenTexture,
 } from './garmentExtractor';
 import {getPreloadedImage} from './assetPreloader';
 
@@ -132,8 +138,10 @@ export function resolvePhotoBoothLayerPlan(
 ): {
   auraBackSrc: string | null;
   auraFrontSrc: string | null;
+  extractedGarment: FittedGarmentConfig | null;
   usesBackGarmentOverlay: boolean;
   backGarmentOverlay: PhotoBoothAnchoredAsset | null;
+  shouldClipHeadChin: boolean;
   mirrorBaseBody: boolean;
   useRealGingerBackSprite: boolean;
   underChinChain: PhotoBoothAnchoredAsset | null;
@@ -146,21 +154,27 @@ export function resolvePhotoBoothLayerPlan(
 } {
   const fitted = getFittedGarmentConfig(equipped.top);
   const usesBackGarmentOverlay = Boolean(isFlippedBack && fitted?.backSrc);
-  const directTopExists = Boolean(fitted && !usesBackGarmentOverlay);
+  const extractedGarment = fitted && !usesBackGarmentOverlay ? fitted : null;
   const useRealGingerBackSprite = Boolean(
     isFlippedBack &&
-      !directTopExists &&
       appearance.furPresetId === 'ginger' &&
       !appearance.customFurColor,
   );
   const mirrorBaseBody = Boolean(isFlippedBack && !useRealGingerBackSprite);
 
   const faceId = equipped.face ?? (equipped.head === 'y2k_glasses' ? 'y2k_glasses' : undefined);
+  const underChinChain =
+    !isFlippedBack && equipped.neck && isUnderChinChain(equipped.neck)
+      ? (UNDER_CHIN_CHAIN_CONFIG[equipped.neck] ?? null)
+      : null;
+  const choker =
+    !isFlippedBack && equipped.neck ? (CHOKER_CONFIG[equipped.neck] ?? null) : null;
 
   return {
     auraBackSrc: equipped.special === 'mythic_prism_aura' ? ASSETS.items.mythic_prism_aura : null,
     auraFrontSrc:
       equipped.special === 'mythic_holo_crystal' ? ASSETS.items.mythic_holo_crystal : null,
+    extractedGarment,
     usesBackGarmentOverlay,
     backGarmentOverlay:
       usesBackGarmentOverlay && fitted?.backSrc
@@ -171,13 +185,13 @@ export function resolvePhotoBoothLayerPlan(
             widthPct: PS2_LAYER_ANCHORS.thrasherRacingBack.width,
           }
         : null,
+    shouldClipHeadChin: Boolean(
+      !isFlippedBack && (Boolean(extractedGarment) || Boolean(underChinChain) || Boolean(choker)),
+    ),
     mirrorBaseBody,
     useRealGingerBackSprite,
-    underChinChain:
-      !isFlippedBack && equipped.neck && isUnderChinChain(equipped.neck)
-        ? (UNDER_CHIN_CHAIN_CONFIG[equipped.neck] ?? null)
-        : null,
-    choker: !isFlippedBack && equipped.neck ? (CHOKER_CONFIG[equipped.neck] ?? null) : null,
+    underChinChain,
+    choker,
     glasses: !isFlippedBack && faceId ? (GLASSES_CONFIG[faceId] ?? null) : null,
     extractedHeadSrc: getHeadAccessorySprite(equipped.head),
     anchoredHead: equipped.head ? (HEAD_ANCHORED_CONFIG[equipped.head] ?? null) : null,
@@ -427,94 +441,180 @@ export async function renderWardrobePolaroid({
     }
   }
 
-  // z-10: Базовый спрайт тела (полный спрайт ВЕРХ напрямую или спинка/базовый окрас)
+  // z-10: Базовый спрайт тела (ВСЕГДА окрас + кастомная шерсть + попиксельные глаза + защита от дыр)
   const resolved = resolveKittenSprite('normal', equipped, {}, appearance.furPresetId);
-  const fitted = getFittedGarmentConfig(equipped.top);
-  let bodySrc = resolved.src;
-  if (fitted && !plan.usesBackGarmentOverlay) {
-    bodySrc = fitted.dressedSrc;
-  } else if (plan.useRealGingerBackSprite) {
-    bodySrc = PS2_STATIC_ASSETS.catTurn180;
-  } else if (appearance.customFurColor) {
-    try {
-      bodySrc = await recolorWhiteKitten(
-        PS2_STATIC_ASSETS.kittenWhite,
-        appearance.customFurColor,
-        0.65,
-      );
-    } catch {
-      bodySrc = resolved.src;
-    }
+  const leftEyePreset = getEyePreset(appearance.leftEyeColor);
+  const rightEyePreset = getEyePreset(
+    appearance.heterochromia ? appearance.rightEyeColor : appearance.leftEyeColor,
+  );
+  const rawBodySrc = plan.useRealGingerBackSprite
+    ? PS2_STATIC_ASSETS.catTurn180
+    : appearance.customFurColor
+      ? PS2_STATIC_ASSETS.kittenWhite
+      : resolved.src;
+
+  let bodySrc = rawBodySrc;
+  try {
+    bodySrc = await prepareBaseKittenTexture({
+      furId: appearance.furPresetId,
+      baseSrc: rawBodySrc,
+      customFurColor: plan.useRealGingerBackSprite ? null : appearance.customFurColor,
+      leftEyeId: leftEyePreset.id,
+      leftEyeHex: leftEyePreset.hex,
+      rightEyeId: rightEyePreset.id,
+      rightEyeHex: rightEyePreset.hex,
+      skipEyeRecolor: isFlippedBack,
+    });
+  } catch {
+    bodySrc = rawBodySrc;
   }
 
   const bodyImg = await tryLoadImg(bodySrc);
-  if (bodyImg) {
-    drawFullBoxSprite(
-      ctx,
-      bodyImg,
-      kittenX,
-      kittenY,
-      kittenSize,
-      {x: 0, y: 0, scale: 1},
-      plan.mirrorBaseBody,
-    );
-  }
 
-  // z-15: Выделенный слой спины одежды (Бордовый Thrasher Racing в режиме «↻ СПИНА»)
-  if (plan.backGarmentOverlay) {
-    const backImg = await tryLoadImg(plan.backGarmentOverlay.src);
-    if (backImg) {
-      drawAnchoredSprite(
-        ctx,
-        backImg,
-        kittenX,
-        kittenY,
-        kittenSize,
-        plan.backGarmentOverlay,
-        calibration.top,
+  // z-10 + z-15: При стандартной калибровке `top` склеиваем `базовый кот + ВЕРХ` на одном `<canvas>`
+  // с подрезкой выпирающих боков/штанин/ступней базового котёнка (1-в-1 с `KittenCharacter.tsx`).
+  const isDefaultTopCal =
+    !calibration.top ||
+    (calibration.top.x === 0 && calibration.top.y === 0 && calibration.top.scale === 1);
+
+  let drewCompositedBody = false;
+  if (!plan.backGarmentOverlay && plan.extractedGarment && isDefaultTopCal) {
+    try {
+      const garmentOpts = {
+        coversLegs: plan.extractedGarment.coversLegs,
+        shortSleeves: plan.extractedGarment.shortSleeves,
+        coversFeet: plan.extractedGarment.coversFeet,
+        isTankTop: plan.extractedGarment.isTankTop,
+        alignTransform: plan.extractedGarment.alignTransform,
+      };
+      const garmentUrl = await extractFittedGarment(
+        plan.extractedGarment.dressedSrc,
+        PS2_STATIC_ASSETS.kittenGinger,
+        garmentOpts,
       );
+      const compositedUrl = await compositeKittenWithGarment(bodySrc, garmentUrl, garmentOpts);
+      const compositedImg = await tryLoadImg(compositedUrl);
+      if (compositedImg) {
+        drawFullBoxSprite(
+          ctx,
+          compositedImg,
+          kittenX,
+          kittenY,
+          kittenSize,
+          {x: 0, y: 0, scale: 1},
+          plan.mirrorBaseBody,
+        );
+        drewCompositedBody = true;
+      }
+    } catch {
+      drewCompositedBody = false;
     }
   }
 
-  // z-16 & z-18: Цепи под подбородок + клип подбородка (только анфас)
-  if (plan.underChinChain) {
-    const chainImg = await tryLoadImg(plan.underChinChain.src);
-    if (chainImg) {
-      drawAnchoredSprite(
-        ctx,
-        chainImg,
-        kittenX,
-        kittenY,
-        kittenSize,
-        plan.underChinChain,
-        calibration.neck,
-      );
-    }
+  if (!drewCompositedBody) {
     if (bodyImg) {
+      drawFullBoxSprite(
+        ctx,
+        bodyImg,
+        kittenX,
+        kittenY,
+        kittenSize,
+        {x: 0, y: 0, scale: 1},
+        plan.mirrorBaseBody,
+      );
+    }
+
+    // z-15: Канонически выровненный и вырезанный слой одежды `ВЕРХ` (или спинка Thrasher Racing)
+    if (plan.backGarmentOverlay) {
+      const backImg = await tryLoadImg(plan.backGarmentOverlay.src);
+      if (backImg) {
+        drawAnchoredSprite(
+          ctx,
+          backImg,
+          kittenX,
+          kittenY,
+          kittenSize,
+          plan.backGarmentOverlay,
+          calibration.top,
+        );
+      }
+    } else if (plan.extractedGarment) {
+      try {
+        const garmentUrl = await extractFittedGarment(
+          plan.extractedGarment.dressedSrc,
+          PS2_STATIC_ASSETS.kittenGinger,
+          {
+            coversLegs: plan.extractedGarment.coversLegs,
+            shortSleeves: plan.extractedGarment.shortSleeves,
+            coversFeet: plan.extractedGarment.coversFeet,
+            isTankTop: plan.extractedGarment.isTankTop,
+            alignTransform: plan.extractedGarment.alignTransform,
+          },
+        );
+        const garmentImg = await tryLoadImg(garmentUrl);
+        if (garmentImg) {
+          drawFullBoxSprite(
+            ctx,
+            garmentImg,
+            kittenX,
+            kittenY,
+            kittenSize,
+            calibration.top,
+            isFlippedBack,
+          );
+        }
+      } catch {
+        // Ignore optional extraction failure
+      }
+    }
+  }
+
+  // z-16: ВСЕ украшения шеи (чокеры, подвески и цепи) — строго поверх одежды (`z-15`),
+  // но строго ПОД слоем головы и подбородка (`z-18`), с жёстким клиппингом ниже контура челюсти!
+  const activeNeckAsset = plan.underChinChain ?? plan.choker;
+  if (activeNeckAsset) {
+    const neckImg = await tryLoadImg(activeNeckAsset.src);
+    if (neckImg) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(kittenX, kittenY, kittenSize, kittenSize * 0.44);
+      const [firstX, firstY] = JAW_CONTOUR_POINTS[0];
+      ctx.moveTo(kittenX + (firstX / 100) * kittenSize, kittenY + (firstY / 100) * kittenSize);
+      for (let i = 1; i < JAW_CONTOUR_POINTS.length; i++) {
+        const [px, py] = JAW_CONTOUR_POINTS[i];
+        ctx.lineTo(kittenX + (px / 100) * kittenSize, kittenY + (py / 100) * kittenSize);
+      }
+      ctx.lineTo(kittenX + kittenSize, kittenY + kittenSize);
+      ctx.lineTo(kittenX, kittenY + kittenSize);
+      ctx.closePath();
       ctx.clip();
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(bodyImg, kittenX, kittenY, kittenSize, kittenSize);
+      drawAnchoredSprite(
+        ctx,
+        neckImg,
+        kittenX,
+        kittenY,
+        kittenSize,
+        activeNeckAsset,
+        calibration.neck,
+      );
       ctx.restore();
     }
   }
 
-  // z-30: Реальные PS1-чокеры (`heart_choker` и `spike_choker`)
-  if (plan.choker) {
-    const chokerImg = await tryLoadImg(plan.choker.src);
-    if (chokerImg) {
-      drawAnchoredSprite(
-        ctx,
-        chokerImg,
-        kittenX,
-        kittenY,
-        kittenSize,
-        plan.choker,
-        calibration.neck,
-      );
+  // z-18: Слой головы и подбородка базового котёнка (1-в-1 с CHIN_HEAD_CLIP_PATH из KittenCharacter)
+  if (plan.shouldClipHeadChin && bodyImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(kittenX, kittenY);
+    ctx.lineTo(kittenX + kittenSize, kittenY);
+    for (let i = JAW_CONTOUR_POINTS.length - 1; i >= 0; i--) {
+      const [px, py] = JAW_CONTOUR_POINTS[i];
+      ctx.lineTo(kittenX + (px / 100) * kittenSize, kittenY + (py / 100) * kittenSize);
     }
+    ctx.closePath();
+    ctx.clip();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(bodyImg, kittenX, kittenY, kittenSize, kittenSize);
+    ctx.restore();
   }
 
   // z-35: Серьги (`ears` — рендерятся и со спины, как в `KittenOutfitOverlay`)
@@ -597,13 +697,18 @@ export async function renderWardrobePolaroid({
       );
       const headImg = await tryLoadImg(extracted.layerUrl);
       if (headImg) {
+        const baseHeadOff = getHeadAccessoryOffset(equipped.head);
         drawFullBoxSprite(
           ctx,
           headImg,
           kittenX,
           kittenY,
           kittenSize,
-          calibration.head,
+          {
+            x: baseHeadOff.x + calibration.head.x,
+            y: baseHeadOff.y + calibration.head.y,
+            scale: baseHeadOff.scale * calibration.head.scale,
+          },
           isFlippedBack,
         );
       }

@@ -52,7 +52,7 @@ test('initial state starts with 250 coins, 0 pre-granted cases (starter pack ins
   assert.equal(state.preferences.activeRoom, 'marina');
   assert.equal(state.preferences.crtEnabled, true);
   assert.equal(state.preferences.ps1Mode, true);
-  assert.deepEqual(PS2_LAYER_ANCHORS.chokerHeart, {left: 50, top: 47.0, width: 24});
+  assert.deepEqual(PS2_LAYER_ANCHORS.chokerHeart, {left: 50, top: 48.4, width: 21.4});
   assert.deepEqual(PS2_LAYER_ANCHORS.winterBeanie, {left: 50, top: 15.2, width: 31.5});
 });
 

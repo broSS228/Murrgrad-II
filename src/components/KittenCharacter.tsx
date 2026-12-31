@@ -1,10 +1,9 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ASSETS,
   getEyePreset,
   getFittedGarmentConfig,
   getFurPreset,
-  PS2_LAYER_ANCHORS,
   PS2_STATIC_ASSETS,
   resolveKittenSprite,
   type KittenEmotionKey,
@@ -13,21 +12,18 @@ import {
 import type {EquippedItems, ResolvedTheme, SleepPhase} from '../game/gameLogic';
 import {useGameStoreShallow} from '../store/useGameStore';
 import {
+  CHIN_HEAD_CLIP_PATH,
+  compositeKittenWithGarment,
+  extractFittedGarment,
   generatePixelEyelids,
+  getCachedBaseKittenTexture,
+  getCachedCompositeKitten,
+  getCachedFittedGarment,
   getCachedPixelEyelids,
-  getCachedRecoloredKitten,
-  recolorWhiteKitten,
+  prepareBaseKittenTexture,
   type PixelEyelidTextures,
 } from '../utils/garmentExtractor';
 import {isUnderChinChain, KittenOutfitOverlay} from './KittenOutfitOverlay';
-
-/**
- * Точная линия обрезки головы и подбородка (z-18 поверх вырезанной одежды z-15):
- * щёки и подбородок выбранного окраса идеально перекрывают верхний край любого воротника,
- * полностью исключая рыжую кайму вокруг шеи на белом, чёрном, сером и кастомных котах.
- */
-const CHIN_HEAD_CLIP_PATH =
-  'polygon(0% 0%, 100% 0%, 100% 41%, 70% 42%, 58% 44.8%, 50% 45.6%, 42% 44.8%, 30% 42%, 0% 41%)';
 
 interface KittenCharacterProps {
   mood: KittenEmotionKey;
@@ -120,53 +116,21 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     appearance.furPresetId,
   );
 
-  // --- 1. Кэшированная Canvas-перекраска белой шерсти для кастомных оттенков ---
+  // --- 1. Базовый слой котёнка (z-10): ВСЕГДА выбранный окрас + кастомный цвет + попиксельная радужка глаз ---
   const customFurColor =
     resolved.isBasePs2Kitten && !isCurledSleeping
       ? (appearance.customFurColor ?? null)
       : null;
 
-  const [recoloredCoatUrl, setRecoloredCoatUrl] = useState<string | null>(() =>
-    customFurColor ? getCachedRecoloredKitten(PS2_STATIC_ASSETS.kittenWhite, customFurColor) : null,
-  );
-
-  useEffect(() => {
-    if (!customFurColor) {
-      setRecoloredCoatUrl(null);
-      return;
-    }
-    const cached = getCachedRecoloredKitten(PS2_STATIC_ASSETS.kittenWhite, customFurColor);
-    if (cached) {
-      setRecoloredCoatUrl(cached);
-      return;
-    }
-    let cancelled = false;
-    void recolorWhiteKitten(PS2_STATIC_ASSETS.kittenWhite, customFurColor, 0.65)
-      .then((url) => {
-        if (!cancelled) setRecoloredCoatUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setRecoloredCoatUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [customFurColor]);
-
-  // --- 2. Полный 3D-спрайт кота в одежде (`ВЕРХ`): рисуем напрямую базовым слоем без RGB-diff и голого кота снизу ---
   const fittedGarment =
     !resolved.isFullOutfitSprite && !isCurledSleeping
       ? getFittedGarmentConfig(activeEquipped.top)
       : null;
 
-  // Отдельный спрайт спины (например, thrasher-racing-back.webp) — это изолированный принт кофты без кота,
-  // поэтому в режиме «↻ СПИНА» рисуем спинку самого котёнка базовым слоем, а кофту поверх через KittenOutfitOverlay.
+  // Отдельный спрайт спины (например, thrasher-racing-back.webp) накладывается поверх спинки котёнка в режиме «↻ СПИНА»
   const usesBackGarmentOverlay = Boolean(isFlippedBack && fittedGarment?.backSrc);
-  const directTopSrc =
-    fittedGarment && !usesBackGarmentOverlay ? fittedGarment.dressedSrc : null;
   const useRealGingerBackSprite = Boolean(
     isFlippedBack &&
-      !directTopSrc &&
       !isCurledSleeping &&
       resolved.isBasePs2Kitten &&
       appearance.furPresetId === 'ginger' &&
@@ -174,15 +138,183 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
   );
   const usesDedicatedBackSprite = useRealGingerBackSprite;
 
-  // Итоговый базовый спрайт тела (либо прямой полный спрайт в одежде, либо спинка/голый окрас)
-  const baseSpriteSrc =
-    directTopSrc ??
-    (useRealGingerBackSprite
-      ? PS2_STATIC_ASSETS.catTurn180
-      : customFurColor
-        ? (recoloredCoatUrl ?? PS2_STATIC_ASSETS.kittenWhite)
-        : resolved.src);
-  const activeSrc = baseSpriteSrc !== imgErrorSrc ? baseSpriteSrc : ASSETS.kitten.idle;
+  const leftEyePreset = getEyePreset(appearance.leftEyeColor);
+  const rightEyePreset = getEyePreset(
+    appearance.heterochromia ? appearance.rightEyeColor : appearance.leftEyeColor,
+  );
+
+  const rawBaseSpriteSrc = useRealGingerBackSprite
+    ? PS2_STATIC_ASSETS.catTurn180
+    : customFurColor
+      ? PS2_STATIC_ASSETS.kittenWhite
+      : resolved.src;
+
+  const basePrepareParams = useMemo(
+    () =>
+      resolved.isBasePs2Kitten && !isCurledSleeping
+        ? {
+            furId: appearance.furPresetId,
+            baseSrc: rawBaseSpriteSrc,
+            customFurColor: useRealGingerBackSprite ? null : customFurColor,
+            leftEyeId: leftEyePreset.id,
+            leftEyeHex: leftEyePreset.hex,
+            rightEyeId: rightEyePreset.id,
+            rightEyeHex: rightEyePreset.hex,
+            skipEyeRecolor: isFlippedBack,
+          }
+        : null,
+    [
+      resolved.isBasePs2Kitten,
+      isCurledSleeping,
+      appearance.furPresetId,
+      rawBaseSpriteSrc,
+      useRealGingerBackSprite,
+      customFurColor,
+      leftEyePreset.id,
+      leftEyePreset.hex,
+      rightEyePreset.id,
+      rightEyePreset.hex,
+      isFlippedBack,
+    ],
+  );
+
+  const [preparedBaseUrl, setPreparedBaseUrl] = useState<string | null>(() =>
+    basePrepareParams ? getCachedBaseKittenTexture(basePrepareParams) : null,
+  );
+
+  useEffect(() => {
+    if (!basePrepareParams) {
+      setPreparedBaseUrl(null);
+      return;
+    }
+    const cached = getCachedBaseKittenTexture(basePrepareParams);
+    if (cached) {
+      setPreparedBaseUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    void prepareBaseKittenTexture(basePrepareParams)
+      .then((url) => {
+        if (!cancelled) setPreparedBaseUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setPreparedBaseUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [basePrepareParams]);
+
+  // --- 2. Канонически выровненный и вырезанный слой одежды `ВЕРХ` (z-15): БЕЗ чужой головы/глаз/очков и БЕЗ дыр ---
+  const garmentExtractOpts = useMemo(
+    () =>
+      fittedGarment
+        ? {
+            coversLegs: fittedGarment.coversLegs,
+            shortSleeves: fittedGarment.shortSleeves,
+            coversFeet: fittedGarment.coversFeet,
+            isTankTop: fittedGarment.isTankTop,
+            alignTransform: fittedGarment.alignTransform,
+          }
+        : null,
+    [fittedGarment],
+  );
+
+  const shouldExtractGarment = Boolean(fittedGarment && !usesBackGarmentOverlay);
+  const [extractedGarmentUrl, setExtractedGarmentUrl] = useState<string | null>(() =>
+    shouldExtractGarment && fittedGarment && garmentExtractOpts
+      ? getCachedFittedGarment(
+          fittedGarment.dressedSrc,
+          PS2_STATIC_ASSETS.kittenGinger,
+          garmentExtractOpts,
+        )
+      : null,
+  );
+
+  useEffect(() => {
+    if (!shouldExtractGarment || !fittedGarment || !garmentExtractOpts) {
+      setExtractedGarmentUrl(null);
+      return;
+    }
+    const cached = getCachedFittedGarment(
+      fittedGarment.dressedSrc,
+      PS2_STATIC_ASSETS.kittenGinger,
+      garmentExtractOpts,
+    );
+    if (cached) {
+      setExtractedGarmentUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    void extractFittedGarment(
+      fittedGarment.dressedSrc,
+      PS2_STATIC_ASSETS.kittenGinger,
+      garmentExtractOpts,
+    )
+      .then((url) => {
+        if (!cancelled) setExtractedGarmentUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setExtractedGarmentUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldExtractGarment, fittedGarment, garmentExtractOpts]);
+
+  // Итоговый базовый спрайт тела (всегда окрас + глаза пользователя, без сброса в рыжий!)
+  const baseSpriteSrc = preparedBaseUrl ?? rawBaseSpriteSrc;
+  const activeSrc =
+    baseSpriteSrc !== imgErrorSrc
+      ? baseSpriteSrc
+      : rawBaseSpriteSrc !== imgErrorSrc
+        ? rawBaseSpriteSrc
+        : ASSETS.kitten.idle;
+
+  // --- 2.5. Единый `<canvas>` композитинг `базовый кот + ВЕРХ` с подрезкой выпирающих боков и низа ---
+  const topCal = layerCalibration.top;
+  const isDefaultTopCalibration =
+    (!topCal || (topCal.x === 0 && topCal.y === 0 && topCal.scale === 1));
+  const shouldCompositeSingleCanvas = Boolean(
+    shouldExtractGarment &&
+      extractedGarmentUrl &&
+      garmentExtractOpts &&
+      isDefaultTopCalibration &&
+      resolved.isBasePs2Kitten &&
+      !isCurledSleeping,
+  );
+
+  const [compositedBodyUrl, setCompositedBodyUrl] = useState<string | null>(() =>
+    shouldCompositeSingleCanvas && extractedGarmentUrl && garmentExtractOpts
+      ? getCachedCompositeKitten(activeSrc, extractedGarmentUrl, garmentExtractOpts)
+      : null,
+  );
+
+  useEffect(() => {
+    if (!shouldCompositeSingleCanvas || !extractedGarmentUrl || !garmentExtractOpts) {
+      setCompositedBodyUrl(null);
+      return;
+    }
+    const cached = getCachedCompositeKitten(activeSrc, extractedGarmentUrl, garmentExtractOpts);
+    if (cached) {
+      setCompositedBodyUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    void compositeKittenWithGarment(activeSrc, extractedGarmentUrl, garmentExtractOpts)
+      .then((url) => {
+        if (!cancelled) setCompositedBodyUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setCompositedBodyUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldCompositeSingleCanvas, activeSrc, extractedGarmentUrl, garmentExtractOpts]);
+
+  const useSingleCanvasComposite = Boolean(shouldCompositeSingleCanvas && compositedBodyUrl);
+  const renderedBodySrc = useSingleCanvasComposite && compositedBodyUrl ? compositedBodyUrl : activeSrc;
 
   useEffect(() => {
     setImgErrorSrc(null);
@@ -380,19 +512,9 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
     }
   };
 
-  // --- Окрас, линзы глаз и чистое освещение комнаты (без фиолетовых прямоугольных ореолов!) ---
+  // --- Окрас и чистое освещение комнаты (глаза перекрашиваются строго попиксельно в `prepareBaseKittenTexture`) ---
   const furPreset = getFurPreset(appearance.furPresetId);
-
-  const leftEyePreset = getEyePreset(appearance.leftEyeColor);
-  const rightEyePreset = getEyePreset(
-    appearance.heterochromia ? appearance.rightEyeColor : appearance.leftEyeColor,
-  );
-  const eyeCal = layerCalibration.eyes;
   const earringSide = appearance.earringSide ?? 'both';
-
-  const hasCustomEyeTint =
-    appearance.leftEyeColor !== 'purple' ||
-    (appearance.heterochromia && appearance.rightEyeColor !== 'purple');
 
   // Чистое освещение без обрезанных drop-shadow и без фиолетового/розового квадратного свечения
   const sceneLightingFilter = isDimmed
@@ -435,44 +557,15 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
       ? (pixelEyelids?.blink ?? null)
       : null;
 
-  // z-20: Линзы смены цвета глаз и мягкое ночное свечение (скрываются на время blink / happy!)
-  const renderOpenEyeLens = (
-    side: 'left' | 'right',
-    anchor: {left: number; top: number; size: number},
-    preset: {hex: string; glow: string},
-  ) => {
-    if (!resolved.isBasePs2Kitten || isFlippedBack || isCurledSleeping || eyesClosed) return null;
-    if (!hasCustomEyeTint && !isNight) return null;
-
-    const xPos = side === 'left' ? anchor.left - eyeCal.x : anchor.left + eyeCal.x;
-    const yPos = anchor.top + eyeCal.y;
-    const sizePct = anchor.size * eyeCal.scale;
-
-    return (
-      <div
-        key={`eye-${side}`}
-        aria-hidden="true"
-        className="pointer-events-none absolute z-20 rounded-full"
-        style={{
-          left: `${xPos}%`,
-          top: `${yPos}%`,
-          width: `${sizePct}%`,
-          height: `${sizePct}%`,
-          transform: 'translate(-50%, -50%) translateZ(5px)',
-          background: hasCustomEyeTint
-            ? `radial-gradient(circle at 48% 48%, rgba(16,8,26,0) 26%, ${preset.hex} 58%, ${preset.hex}cc 84%, transparent 100%)`
-            : `radial-gradient(circle at 50% 50%, transparent 32%, ${preset.hex}55 68%, transparent 100%)`,
-          mixBlendMode: hasCustomEyeTint ? 'color' : 'screen',
-          opacity: isNight ? 0.92 : 0.88,
-        }}
-      />
-    );
-  };
-
   const hasUnderChinChainEquipped = Boolean(
     !resolved.isFullOutfitSprite && !isCurledSleeping && isUnderChinChain(activeEquipped.neck),
   );
-  const shouldRenderHeadChinOverlay = Boolean(!isFlippedBack && hasUnderChinChainEquipped);
+  const shouldRenderHeadChinOverlay = Boolean(
+    !isFlippedBack &&
+      !resolved.isFullOutfitSprite &&
+      !isCurledSleeping &&
+      (Boolean(fittedGarment) || hasUnderChinChainEquipped),
+  );
 
   return (
     <div
@@ -589,14 +682,14 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
               />
             )}
 
-            {/* z-10: Базовый слой тела (полный спрайт кота в ВЕРХ напрямую при opacity: 1, либо голый окрас) */}
+            {/* z-10: Базовый слой тела (единый `<canvas>` базовый кот + ВЕРХ с подрезкой боков, либо чистый базовый окрас) */}
             <div
-              data-testid={directTopSrc ? 'kitten-direct-top-layer' : 'kitten-base-body-layer'}
+              data-testid="kitten-base-body-layer"
               className="pointer-events-none absolute inset-0 z-10"
               style={{transform: 'translateZ(0px)'}}
             >
               <img
-                src={activeSrc}
+                src={renderedBodySrc}
                 alt={isCurledSleeping ? 'Спящий калачиком котёнок из Муррграда' : 'Котёнок из Муррграда'}
                 referrerPolicy="no-referrer"
                 draggable={false}
@@ -604,8 +697,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
                 style={{
                   opacity: 1,
                   imageRendering: 'pixelated',
-                  filter:
-                    !directTopSrc && baseFurFilter !== 'none' ? baseFurFilter : undefined,
+                  filter: baseFurFilter !== 'none' ? baseFurFilter : undefined,
                   transform:
                     isFlippedBack && !isCurledSleeping && !usesDedicatedBackSprite
                       ? 'scaleX(-1)'
@@ -615,17 +707,20 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
               />
             </div>
 
-            {/* z-15: Запасной слой одежды только если у предмета ВЕРХ нет полного спрайта кота */}
-            {!directTopSrc && !resolved.isFullOutfitSprite && !isCurledSleeping && (
-              <KittenOutfitOverlay
-                equipped={activeEquipped}
-                calibration={layerCalibration}
-                isFlippedBack={isFlippedBack}
-                earringSide={earringSide}
-                layerGroup="garment"
-                extractedGarmentUrl={null}
-              />
-            )}
+            {/* z-15: Отдельный слой одежды `ВЕРХ` (используется только для спинки Thrasher Racing, ручной калибровки или до готовности композита) */}
+            {!resolved.isFullOutfitSprite &&
+              !isCurledSleeping &&
+              fittedGarment &&
+              !useSingleCanvasComposite && (
+                <KittenOutfitOverlay
+                  equipped={activeEquipped}
+                  calibration={layerCalibration}
+                  isFlippedBack={isFlippedBack}
+                  earringSide={earringSide}
+                  layerGroup="garment"
+                  extractedGarmentUrl={extractedGarmentUrl}
+                />
+              )}
 
             {/* z-16: Цепи и подвески (`chain_layered_cross`, `pendant_bee`, `pendant_cord_stone`)
                 строго поверх одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`) */}
@@ -639,7 +734,7 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
               />
             )}
 
-            {/* z-18: Слой головы и подбородка текущего окраса (включая кастомную перекраску)
+            {/* z-18: Слой головы и подбородка текущего окраса (включая кастомную перекраску и глаза)
                 поверх воротника одежды и верхних концов цепей — рендерится всегда при одежде или цепи! */}
             {shouldRenderHeadChinOverlay && (
               <div
@@ -664,23 +759,22 @@ export const KittenCharacter: React.FC<KittenCharacterProps> = React.memo(({
               </div>
             )}
 
-            {/* z-20: Цветные линзы и мягкий ночной блик (скрываются на время моргания/жмурок) */}
-            {renderOpenEyeLens('left', PS2_LAYER_ANCHORS.leftEye, leftEyePreset)}
-            {renderOpenEyeLens('right', PS2_LAYER_ANCHORS.rightEye, rightEyePreset)}
-
             {/* z-22: Нативный 128×128 Canvas PS1-спрайт закрытых/довольных глаз из шерсти этого окраса */}
             {shouldGenerateEyelids && eyesClosed && activeEyelidSrc && (
               <div
                 data-testid={isHappySquint ? 'kitten-eyelid-happy' : 'kitten-eyelid-blink'}
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-[22]"
-                style={{transform: 'translateZ(5.5px)'}}
+                style={{transform: 'translateZ(4.2px)'}}
               >
                 <img
                   src={activeEyelidSrc}
                   alt=""
                   draggable={false}
-                  style={{imageRendering: 'pixelated'}}
+                  style={{
+                    imageRendering: 'pixelated',
+                    filter: baseFurFilter === 'none' ? undefined : baseFurFilter,
+                  }}
                   className="ps1-pixel-target h-full w-full object-contain select-none"
                 />
               </div>

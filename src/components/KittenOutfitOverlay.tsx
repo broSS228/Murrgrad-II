@@ -3,6 +3,7 @@ import {
   ASSETS,
   getEarAccessorySprite,
   getFittedGarmentConfig,
+  getHeadAccessoryOffset,
   getHeadAccessorySprite,
   PS2_LAYER_ANCHORS,
   PS2_STATIC_ASSETS,
@@ -14,6 +15,7 @@ import {
   extractHeadAccessory,
   getCachedEarAccessory,
   getCachedHeadAccessory,
+  NECK_BELOW_JAW_CLIP_PATH,
 } from '../utils/garmentExtractor';
 
 import {MythicHoloCrystalFloat, MythicPrismAuraBack} from './MythicVisuals';
@@ -27,6 +29,8 @@ export type OutfitLayerGroup =
   | 'auraFront';
 
 const UNDER_CHIN_CHAIN_IDS = new Set<string>([
+  'heart_choker',
+  'spike_choker',
   'chain_layered_cross',
   'pendant_bee',
   'pendant_cord_stone',
@@ -44,9 +48,9 @@ interface KittenOutfitOverlayProps {
   /**
    * - `auraBack` (z-8): 3D-аура позади котика (`mythic_prism_aura`)
    * - `garment` (z-15): вырезанный на Canvas слой 3D-одежды (`top`)
-   * - `underChinChains` (z-16): цепи и подвески (`chain_layered_cross`, `pendant_bee`, `pendant_cord_stone`)
-   *   строго поверх одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`)
-   * - `accessories` (z-30..z-45): чокеры (`z-30`), `ears` (`z-35`), `face` (`z-40`), `head` (`z-45`)
+   * - `underChinChains` (z-16): ВСЕ аксессуары шеи (чокеры, цепи и подвески)
+   *   строго поверх одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`) с жёсткой обрезкой по контуру челюсти
+   * - `accessories` (z-35..z-45): `ears` (`z-35`), `face` (`z-40`), `head` (`z-45`)
    * - `auraFront` (z-46): парящий 3D-кристалл сбоку (`mythic_holo_crystal`)
    */
   layerGroup?: OutfitLayerGroup;
@@ -238,12 +242,13 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
     );
   };
 
-  // --- z-16: Подвески и цепи (`chain_layered_cross`, `pendant_bee`, `pendant_cord_stone`)
-  // Строго ПОВЕРХ одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`) ---
+  // --- z-16: ВСЕ украшения шеи (чокеры, подвески и цепи)
+  // Строго ПОВЕРХ одежды (`z-15`), но строго ПОД слоем головы и подбородка (`z-18`)
+  // с жёсткой обрезкой по каноническому контуру челюсти (`NECK_BELOW_JAW_CLIP_PATH`) ---
   const renderUnderChinChains = () => {
     if (!includeUnderChinChains || isFlippedBack || !equipped.neck) return null;
 
-    const chainConfigMap: Record<
+    const neckConfigMap: Record<
       string,
       {
         anchor: {left: number; top: number; width: number};
@@ -252,6 +257,18 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
         testId: string;
       }
     > = {
+      heart_choker: {
+        anchor: PS2_LAYER_ANCHORS.chokerHeart,
+        src: ASSETS.items.heart_choker,
+        alt: 'Чокер с сердечком',
+        testId: 'layer-choker-heart',
+      },
+      spike_choker: {
+        anchor: PS2_LAYER_ANCHORS.chokerRing,
+        src: ASSETS.items.spike_choker,
+        alt: 'Чёрный чокер с кольцом',
+        testId: 'layer-choker-ring',
+      },
       chain_layered_cross: {
         anchor: PS2_LAYER_ANCHORS.chainLayeredCross,
         src: ASSETS.items.chain_layered_cross,
@@ -272,63 +289,38 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
       },
     };
 
-    const chainCfg = chainConfigMap[equipped.neck];
-    if (!chainCfg) return null;
+    const neckCfg = neckConfigMap[equipped.neck];
+    if (!neckCfg) return null;
 
     const off = cal.neck;
 
     return (
       <div
-        data-testid={chainCfg.testId}
-        className="pointer-events-none absolute z-[16] flex items-center justify-center"
+        data-testid="layer-neck-jaw-clip"
+        className="pointer-events-none absolute inset-0 z-[16]"
         style={{
-          left: `${chainCfg.anchor.left + off.x}%`,
-          top: `${chainCfg.anchor.top + off.y}%`,
-          width: `${chainCfg.anchor.width * off.scale}%`,
-          transform: 'translate(-50%, -50%) translateZ(3.5px)',
+          clipPath: NECK_BELOW_JAW_CLIP_PATH,
+          transform: 'translateZ(3.5px)',
         }}
       >
-        <img
-          src={chainCfg.src}
-          alt={chainCfg.alt}
-          draggable={false}
-          style={{imageRendering: 'pixelated'}}
-          className="ps1-pixel-target h-auto w-full object-contain drop-shadow-[0_2px_2px_rgba(12,6,18,0.45)] select-none"
-        />
-      </div>
-    );
-  };
-
-  // --- z-30: Реальные PS1-чокеры (`choker-ring` и `choker-heart`) ---
-  const renderPs2Choker = () => {
-    if (!includeAccessories || isFlippedBack || !equipped.neck) return null;
-    if (equipped.neck !== 'spike_choker' && equipped.neck !== 'heart_choker') return null;
-
-    const isHeart = equipped.neck === 'heart_choker';
-    const anchor = isHeart ? PS2_LAYER_ANCHORS.chokerHeart : PS2_LAYER_ANCHORS.chokerRing;
-    const src = isHeart ? ASSETS.items.heart_choker : ASSETS.items.spike_choker;
-    const alt = isHeart ? 'Чокер с сердечком' : 'Чёрный чокер с кольцом';
-    const testId = isHeart ? 'layer-choker-heart' : 'layer-choker-ring';
-    const off = cal.neck;
-
-    return (
-      <div
-        data-testid={testId}
-        className="pointer-events-none absolute z-30 flex items-center justify-center"
-        style={{
-          left: `${anchor.left + off.x}%`,
-          top: `${anchor.top + off.y}%`,
-          width: `${anchor.width * off.scale}%`,
-          transform: 'translate(-50%, -50%) translateZ(7px)',
-        }}
-      >
-        <img
-          src={src}
-          alt={alt}
-          draggable={false}
-          style={{imageRendering: 'pixelated'}}
-          className="ps1-pixel-target h-auto w-full object-contain drop-shadow-[0_2px_2px_rgba(12,6,18,0.45)] select-none"
-        />
+        <div
+          data-testid={neckCfg.testId}
+          className="pointer-events-none absolute flex items-center justify-center"
+          style={{
+            left: `${neckCfg.anchor.left + off.x}%`,
+            top: `${neckCfg.anchor.top + off.y}%`,
+            width: `${neckCfg.anchor.width * off.scale}%`,
+            transform: 'translate(-50%, -50%)',
+          }}
+        >
+          <img
+            src={neckCfg.src}
+            alt={neckCfg.alt}
+            draggable={false}
+            style={{imageRendering: 'pixelated'}}
+            className="ps1-pixel-target h-auto w-full object-contain drop-shadow-[0_2px_2px_rgba(12,6,18,0.45)] select-none"
+          />
+        </div>
       </div>
     );
   };
@@ -507,9 +499,13 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
         alt: 'Головной аксессуар',
         testId: `layer-${equipped.head}`,
       };
-      const hasCalShift = off.x !== 0 || off.y !== 0 || off.scale !== 1;
+      const baseOff = getHeadAccessoryOffset(equipped.head);
+      const totalX = baseOff.x + off.x;
+      const totalY = baseOff.y + off.y;
+      const totalScale = baseOff.scale * off.scale;
+      const hasCalShift = totalX !== 0 || totalY !== 0 || totalScale !== 1;
       const transformStr = hasCalShift
-        ? `translate3d(${off.x}%, ${off.y}%, 10px) scale(${off.scale})${isFlippedBack ? ' scaleX(-1)' : ''}`
+        ? `translate3d(${totalX}%, ${totalY}%, 10px) scale(${totalScale})${isFlippedBack ? ' scaleX(-1)' : ''}`
         : isFlippedBack
           ? 'translateZ(10px) scaleX(-1)'
           : 'translateZ(10px)';
@@ -590,7 +586,6 @@ export const KittenOutfitOverlay: React.FC<KittenOutfitOverlayProps> = React.mem
       {renderMythicAuraBack()}
       {renderFittedGarment()}
       {renderUnderChinChains()}
-      {renderPs2Choker()}
       {renderPs2Earrings()}
       {renderPs2Glasses()}
       {renderPs2Headwear()}

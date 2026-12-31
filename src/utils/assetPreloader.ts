@@ -401,6 +401,8 @@ export async function preloadCriticalAssets(
         coversLegs: cfg.coversLegs,
         shortSleeves: cfg.shortSleeves,
         coversFeet: cfg.coversFeet,
+        isTankTop: cfg.isTankTop,
+        alignTransform: cfg.alignTransform,
       }).catch(() => {});
     }
     completed += 1;

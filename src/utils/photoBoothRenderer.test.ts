@@ -99,7 +99,22 @@ test('Photo Booth renders Thrasher Racing back view as kitten back + isolated ba
   assert.ok(blackBack.backGarmentOverlay);
 });
 
+test('Photo Booth always composites ВЕРХ tops via extractedGarment + head/chin clip over user fur (striped_outfit, biker_jacket, pink_sweater, y2k_street_set)', () => {
+  for (const topId of ['striped_outfit', 'biker_jacket', 'pink_sweater', 'y2k_street_set']) {
+    const plan = resolvePhotoBoothLayerPlan(
+      {top: topId},
+      {furPresetId: 'black', customFurColor: null},
+      false,
+    );
+    assert.ok(plan.extractedGarment, `${topId} must render as extracted garment over base fur`);
+    assert.equal(plan.extractedGarment.id, topId);
+    assert.equal(plan.shouldClipHeadChin, true, `${topId} must clip base kitten chin over collar`);
+    assert.equal(plan.usesBackGarmentOverlay, false);
+  }
+});
+
 test('formatPolaroidDateStamp formats valid dates as DD.MM.YYYY', () => {
   assert.equal(formatPolaroidDateStamp(new Date(2026, 2, 8, 12, 0, 0)), '08.03.2026');
   assert.equal(formatPolaroidDateStamp(new Date(2026, 11, 31, 23, 59, 0)), '31.12.2026');
 });
+
