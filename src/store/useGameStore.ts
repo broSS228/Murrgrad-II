@@ -29,7 +29,7 @@ import {
   type FoodItem,
 } from '../data/gameContent';
 import {
-  pickEquippedRoomReaction,
+  pickEligibleRoomOutfitReaction,
   pickOutfitEquipReaction,
 } from '../data/outfitReactions';
 import type {CaseDefinition, CaseId, CaseLootEntry, CouponTemplate, WardrobeSlot} from '../data/stage2Content';
@@ -53,9 +53,19 @@ import {
   rollDebugMythicLoot,
 } from '../game/debugLogic';
 import {
+  getLocalDateKey,
   getSpeechDurationMs,
+  getTimeOfDayCategory,
+  loadMentionedItemsByDate,
+  pickAntiRepeatItem,
   pickNextCatPhrase,
+  pickStatAwareSulkyQuote,
+  pushRecentHistory,
+  recordMentionedItemOnDate,
+  ROOM_OUTFIT_MENTION_CHANCE,
+  saveMentionedItemsByDate,
   type CatPhraseTrigger,
+  type MentionedItemsByDate,
 } from '../game/catPhraseEngine';
 import {
   appendUniqueId,
@@ -431,6 +441,9 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const isSpeechVisibleRef = useRef<boolean>(isSpeechVisible);
   isSpeechVisibleRef.current = isSpeechVisible;
   const lastPhraseIdRef = useRef<string | null>(null);
+  const recentPhraseIdsRef = useRef<string[]>([]);
+  const recentSpeechTextsRef = useRef<string[]>([]);
+  const mentionedItemsByDateRef = useRef<MentionedItemsByDate>(loadMentionedItemsByDate());
   const sleepPhaseRef = useRef<SleepPhase>(sleepPhase);
   sleepPhaseRef.current = sleepPhase;
   const speechTimerRef = useRef<number | null>(null);
@@ -668,27 +681,55 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
   const speakShufflePhrase = useCallback(
     (trigger: CatPhraseTrigger, baseState?: GameState): GameState => {
       const current = baseState ?? stateRef.current;
-      // Изредка в комнате котёнок сам комментирует надетый на него особый шмот/серьги/ауру
-      if ((trigger === 'pet' || trigger === 'idle') && Math.random() < 0.25) {
-        const outfitComment = pickEquippedRoomReaction(current.equipped);
-        if (outfitComment) {
-          showSpeech(outfitComment, getSpeechDurationMs(outfitComment));
+      const now = getGameDate();
+      const dateKey = getLocalDateKey(now);
+      const timeOfDay = getTimeOfDayCategory(now);
+
+      // Антиспам на надетые вещи/серьги в комнате: пониженный шанс + строго макс. 1 упоминание в календарный день на itemId
+      if ((trigger === 'pet' || trigger === 'idle') && Math.random() < ROOM_OUTFIT_MENTION_CHANCE) {
+        const mentionedToday = mentionedItemsByDateRef.current[dateKey] ?? [];
+        const outfitPick = pickEligibleRoomOutfitReaction(current.equipped, {
+          mentionedItemIdsToday: mentionedToday,
+          recentTexts: recentSpeechTextsRef.current,
+          stats: current.stats,
+          timeOfDay,
+        });
+        if (outfitPick) {
+          const updatedMap = recordMentionedItemOnDate(
+            mentionedItemsByDateRef.current,
+            dateKey,
+            outfitPick.itemId,
+          );
+          mentionedItemsByDateRef.current = updatedMap;
+          saveMentionedItemsByDate(updatedMap);
+          recentSpeechTextsRef.current = pushRecentHistory(
+            recentSpeechTextsRef.current,
+            outfitPick.text,
+          );
+          showSpeech(outfitPick.text, getSpeechDurationMs(outfitPick.text));
           return current;
         }
       }
-      const now = getGameDate();
+
       const eventTheme = resolveEventTheme(now, debugEventThemeRef.current);
       const picked = pickNextCatPhrase({
         trigger,
         activeRoom: current.preferences.activeRoom,
         activeEventTheme: eventTheme,
+        debugEventOverride: debugEventThemeRef.current,
         stats: current.stats,
         gameDate: now,
         easterEggFound: Boolean(current.achievementFlags.foundFirstEasterEgg),
         seenPhraseIds: current.seenPhraseIds ?? [],
         lastPhraseId: lastPhraseIdRef.current,
+        recentPhraseIds: recentPhraseIdsRef.current,
       });
       lastPhraseIdRef.current = picked.phrase.id;
+      recentPhraseIdsRef.current = pushRecentHistory(recentPhraseIdsRef.current, picked.phrase.id);
+      recentSpeechTextsRef.current = pushRecentHistory(
+        recentSpeechTextsRef.current,
+        picked.phrase.text,
+      );
       showSpeech(picked.phrase.text, getSpeechDurationMs(picked.phrase.text));
       return {
         ...current,
@@ -748,11 +789,21 @@ export const GameStoreProvider: React.FC<{children: React.ReactNode}> = ({childr
       if (document.hidden) return;
       const current = stateRef.current;
       if (transientMood === 'hyper') {
-        showSpeech(randomFrom(KITTEN_QUOTES.hyper), 4600);
+        const line = pickAntiRepeatItem(KITTEN_QUOTES.hyper, recentSpeechTextsRef.current);
+        if (line) {
+          recentSpeechTextsRef.current = pushRecentHistory(recentSpeechTextsRef.current, line);
+          showSpeech(line, 4600);
+        }
       } else if (current.preferences.isSleeping) {
-        showSpeech(randomFrom(KITTEN_QUOTES.sleep), 4600);
+        const line = pickAntiRepeatItem(KITTEN_QUOTES.sleep, recentSpeechTextsRef.current);
+        if (line) {
+          recentSpeechTextsRef.current = pushRecentHistory(recentSpeechTextsRef.current, line);
+          showSpeech(line, 4600);
+        }
       } else if (isKittenSulky(current.stats)) {
-        showSpeech(randomFrom(KITTEN_QUOTES.sulky), 5500);
+        const line = pickStatAwareSulkyQuote(current.stats, recentSpeechTextsRef.current);
+        recentSpeechTextsRef.current = pushRecentHistory(recentSpeechTextsRef.current, line);
+        showSpeech(line, 5500);
       } else {
         const nextWithSeen = speakShufflePhrase('idle', current);
         commitState(nextWithSeen);

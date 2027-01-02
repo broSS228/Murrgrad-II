@@ -339,7 +339,7 @@ describe('iOS / Vercel PWA v1.0B resilience & asset pipeline', () => {
 
     assert.equal(garmentSrc.includes('createObjectURL'), false, 'garmentExtractor must not create blob: URLs');
     assert.equal(garmentSrc.includes('revokeObjectURL'), false, 'garmentExtractor must not revoke cached URLs');
-    assert.ok(bootSrc.includes('v1.0B · Для Мариночки 💜'), 'Boot screen must show v1.0B · Для Мариночки 💜');
+    assert.ok(bootSrc.includes('v1.0.1 · Для Мариночки 💜'), 'Boot screen must show v1.0.1 · Для Мариночки 💜');
     assert.equal(viteCfg.includes('__dirname'), false, 'vite.config.ts must use import.meta.dirname instead of __dirname');
     assert.ok(viteCfg.includes('skipWaiting: true'), 'Workbox must enable skipWaiting');
     assert.ok(viteCfg.includes('clientsClaim: true'), 'Workbox must enable clientsClaim');

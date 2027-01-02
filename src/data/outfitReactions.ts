@@ -1,4 +1,5 @@
-import type {EquippedItems} from '../game/gameLogic';
+import type {EquippedItems, KittenStats} from '../game/gameLogic';
+import type {CatTimeOfDay} from './catPhrases';
 
 /**
  * Короткие живые реакции котёнка на конкретные шмотки и аксессуары:
@@ -105,6 +106,35 @@ const ROOM_PRIORITY_SLOTS: ReadonlyArray<keyof EquippedItems> = [
   'ears',
 ];
 
+const SLEEPY_OUTFIT_LINE_RE = /зева|подушк|спать|сонн|💤/i;
+const FOOD_OUTFIT_LINE_RE = /пельмеш|вкусняшк|борща|пончик/i;
+const EVENING_OUTFIT_LINE_RE = /рок-вечер|🌙/i;
+const NIGHT_OUTFIT_LINE_RE = /ночному/i;
+
+export function isRoomOutfitReactionAllowed(
+  text: string,
+  stats?: KittenStats,
+  timeOfDay?: CatTimeOfDay,
+): boolean {
+  if (stats) {
+    if (SLEEPY_OUTFIT_LINE_RE.test(text) && stats.energy > 40) {
+      return false;
+    }
+    if (FOOD_OUTFIT_LINE_RE.test(text) && stats.hunger > 45) {
+      return false;
+    }
+  }
+  if (timeOfDay) {
+    if (NIGHT_OUTFIT_LINE_RE.test(text) && timeOfDay !== 'night') {
+      return false;
+    }
+    if (EVENING_OUTFIT_LINE_RE.test(text) && timeOfDay !== 'evening' && timeOfDay !== 'night') {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function getOutfitReactionsForItem(itemId: string): readonly string[] {
   return OUTFIT_REACTIONS[itemId] ?? [];
 }
@@ -116,20 +146,69 @@ export function pickOutfitEquipReaction(itemId: string, rand: number = Math.rand
   return list[Math.floor(clamped * list.length)] ?? list[0];
 }
 
+export interface RoomOutfitReactionOptions {
+  mentionedItemIdsToday?: ReadonlySet<string> | readonly string[];
+  recentTexts?: readonly string[];
+  stats?: KittenStats;
+  timeOfDay?: CatTimeOfDay;
+  rand?: number;
+}
+
+export interface PickedRoomOutfitReaction {
+  itemId: string;
+  text: string;
+}
+
+/**
+ * Выбирает не более 1 комнатного упоминания за календарный день на каждый надетый `itemId`,
+ * фильтрует фразы по текущим статам (`hunger <= 45`, `energy <= 40`), времени суток и антиповтору.
+ */
+export function pickEligibleRoomOutfitReaction(
+  equipped: EquippedItems,
+  options: RoomOutfitReactionOptions = {},
+): PickedRoomOutfitReaction | null {
+  const mentionedSet =
+    options.mentionedItemIdsToday instanceof Set
+      ? options.mentionedItemIdsToday
+      : new Set(options.mentionedItemIdsToday ?? []);
+  const recentSet = new Set(options.recentTexts ?? []);
+
+  const perItemEligible: Array<{itemId: string; lines: string[]}> = [];
+  for (const slot of ROOM_PRIORITY_SLOTS) {
+    const itemId = equipped[slot];
+    if (!itemId || mentionedSet.has(itemId)) continue;
+    const rawLines = getOutfitReactionsForItem(itemId);
+    if (rawLines.length === 0) continue;
+
+    const allowedByContext = rawLines.filter((line) =>
+      isRoomOutfitReactionAllowed(line, options.stats, options.timeOfDay),
+    );
+    if (allowedByContext.length === 0) continue;
+
+    const nonRecent = allowedByContext.filter((line) => !recentSet.has(line));
+    const finalLines = nonRecent.length > 0 ? nonRecent : allowedByContext;
+    perItemEligible.push({itemId, lines: finalLines});
+  }
+
+  if (perItemEligible.length === 0) return null;
+
+  const rawRand = options.rand ?? Math.random();
+  const clamped = Math.max(0, Math.min(0.999999, Number.isFinite(rawRand) ? rawRand : 0));
+  const itemIdx = Math.floor(clamped * perItemEligible.length);
+  const pickedItem = perItemEligible[itemIdx] ?? perItemEligible[0];
+  const lineIdx = Math.floor(((clamped * 97) % 1) * pickedItem.lines.length);
+  const text = pickedItem.lines[lineIdx] ?? pickedItem.lines[0];
+
+  return {
+    itemId: pickedItem.itemId,
+    text,
+  };
+}
+
 export function pickEquippedRoomReaction(
   equipped: EquippedItems,
   rand: number = Math.random(),
 ): string | null {
-  const candidates: string[] = [];
-  for (const slot of ROOM_PRIORITY_SLOTS) {
-    const id = equipped[slot];
-    if (!id) continue;
-    const list = getOutfitReactionsForItem(id);
-    if (list.length > 0) {
-      candidates.push(...list);
-    }
-  }
-  if (candidates.length === 0) return null;
-  const clamped = Math.max(0, Math.min(0.999999, Number.isFinite(rand) ? rand : 0));
-  return candidates[Math.floor(clamped * candidates.length)] ?? candidates[0];
+  const picked = pickEligibleRoomOutfitReaction(equipped, {rand});
+  return picked ? picked.text : null;
 }
